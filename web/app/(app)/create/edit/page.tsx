@@ -163,9 +163,9 @@ function TextTab({ facts, auto }: { facts: string[]; auto: string }) {
   const more = async () => {
     setState("loading"); setMsg("");
     try {
-      const r = await fetch("/api/title-drafts", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ facts }) });
+      const r = await fetch("/api/title-drafts", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ facts, about: auto.slice(0, 120) }) });
       const d = await r.json();
-      const list = ((d.titles ?? []) as string[]).filter((t) => acceptTitle(t, facts) && !facts.includes(t));
+      const list = ((d.titles ?? []) as string[]).filter((t) => acceptTitle(t, facts, auto) && !facts.includes(t));
       if (r.ok && list.length) setAi(list); else setMsg(r.ok ? "쓸 만한 제목이 없었어요. 다시 눌러 주세요" : d.error?.message ?? "AI가 답하지 못했어요");
     } catch { setMsg("인터넷 연결을 확인해 주세요"); }
     setState("");
@@ -180,7 +180,7 @@ function TextTab({ facts, auto }: { facts: string[]; auto: string }) {
             {ai.map((t) => <button key={t} onClick={() => pick(t)}><Icon name="spark" size={19} /><span>{t}</span></button>)}
             <button onClick={more} disabled={state === "loading"} style={{ background: "none" }}><Icon name="spark" size={19} /><span>{state === "loading" ? "AI가 쓰는 중" : ai.length ? "AI로 다시 쓰기" : "AI로 더 만들기"}</span></button>
             {msg && <p className="note warn" role="status"><Icon name="warn" /><span>{msg}</span></p>}
-            <p className="muted small">표의 숫자만 근거로 써요. AI를 누르면 위 문장만 구글 AI로 보내고, 구글이 서비스 개선에 쓸 수 있어요.</p>
+            <p className="muted small">표의 숫자만 근거로 써요. AI를 누르면 위 문장과 열 이름만 구글 AI로 보내고, 구글이 서비스 개선에 쓸 수 있어요.</p>
           </div>
         ) : <p className="muted small">이 표에서는 뚜렷한 차이를 찾지 못했어요. 직접 적어 주세요.</p>}
       </div>

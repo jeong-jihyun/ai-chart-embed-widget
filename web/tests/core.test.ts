@@ -129,7 +129,8 @@ test("제목 초안은 표 숫자만", () => {
 });
 test("AI 제목 검사: 없는 숫자·원인·전망은 버린다", () => {
   const f = draftTitleFromNumbers(M(SAMPLES[0].text));
-  assert.ok(acceptTitle("신규 가입, 1년 새 320명에서 910명으로".replace("1년 새 ", ""), f));
+  assert.ok(acceptTitle("신규 가입, 320에서 910으로", f));
+  assert.ok(!acceptTitle("신규 가입, 320명에서 910명으로", f), "표에 없는 단위");
   assert.ok(!acceptTitle("신규 가입 3배 증가", f));
   assert.ok(!acceptTitle("이벤트 덕분에 신규 가입 910명", f));
   assert.ok(!acceptTitle("신규 가입 910명, 내년에도 늘 전망", f));
@@ -256,4 +257,11 @@ test("허용할 사이트: 주소를 이름으로 줄이고, 비슷한 이름은
   assert.ok(hostAllowed("a.com", ["a.com"]) && hostAllowed("blog.a.com", ["a.com"]));
   assert.ok(!hostAllowed("evil-a.com", ["a.com"]) && !hostAllowed("a.com.evil.com", ["a.com"]) && !hostAllowed("", ["a.com"]));
   assert.ok(!frameRule(["a.com; script-src *"]).includes("script-src"));
+});
+
+test("AI 제목: 숫자는 맞아도 뜻이나 단위를 지어내면 버린다", () => {
+  const f = ["서울이 4,820만으로 가장 많다", "서울과 경기가 전체의 60.6%를 차지한다", "서울은 광주의 5배다"], about = "지역별 매출";
+  for (const bad of ["서울·경기 지역 인구 비중 60.6%", "서울 인구, 광주의 5배 규모", "서울 4,820만 명 및 지역별 인구 분포", "서울 4,820만 원으로 최고", "서울 이익, 광주의 5배"]) assert.ok(!acceptTitle(bad, f, about), bad);
+  for (const good of ["서울 매출 4,820만으로 최고", "서울·경기, 매출의 60.6%", "서울 매출은 광주의 5배", "지역별 매출, 서울이 가장 많아"]) assert.ok(acceptTitle(good, f, about), good);
+  assert.ok(acceptTitle("서울 4,820만 원으로 최고", f, "지역별 매출(원)"));
 });

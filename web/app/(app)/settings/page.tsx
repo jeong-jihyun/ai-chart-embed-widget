@@ -45,7 +45,7 @@ export default function SettingsPage() {
       </section>
       <section className="stack-s"><h2>내 데이터</h2>
         <div className="card setting wrap"><Icon name="library" />
-          <span><b>{user ? "내 계정에 저장돼요" : "이 브라우저에만 저장돼요"}</b><small>{user ? "게시한 차트만 남에게 보여요. 100개까지 저장돼요." : "표와 차트를 서버에 저장하지 않아요."} AI 제목을 누를 때만 계산한 문장 몇 줄을 보내요</small></span>
+          <span><b>{user ? "내 계정에 저장돼요" : "이 브라우저에만 저장돼요"}</b><small>{user ? "게시한 차트만 남에게 보여요. 100개까지 저장돼요." : "표와 차트를 서버에 저장하지 않아요."} AI 제목을 누를 때만 계산한 문장 몇 줄과 열 이름을 보내요</small></span>
           {!ask ? <button className="btn" disabled={!charts.length || loading || loadError} onClick={() => setAsk(true)}>모두 지우기 ({charts.length})</button>
             : <div className="tools"><button className="btn danger" disabled={busy} onClick={async () => { setBusy(true); const ok = await clearAll(); setBusy(false); if (ok) setAsk(false); toast(ok ? "모두 지웠어요" : "지우지 못했어요. 다시 눌러 주세요"); }}>{charts.length}개 지우기{live.length > 0 && ` (게시 중 ${live.length}개 포함)`}</button><button className="btn" onClick={() => setAsk(false)}>취소</button></div>}
         </div>

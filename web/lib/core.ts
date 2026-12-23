@@ -669,10 +669,17 @@ export function draftTitleFromNumbers(m: ChartModel): string[] {
 const numbersIn = (s: string) => (s.match(/\d[\d,]*(?:\.\d+)?/g) ?? []).map((x) => String(Number(x.replace(/,/g, ""))));
 const GUESS = /(때문|덕분|덕에|탓|원인|영향|전망|예상|예측|것으로 보|기대|추정|아마|듯|효과|계속될|이어질)/;
 
-/** AI가 쓴 제목 검사: 근거 문장에 있는 숫자만 쓰고, 원인·전망이 없어야 통과 */
-export function acceptTitle(title: string, facts: string[]): boolean {
+// 숫자가 무엇의 숫자인지 바꿔 버리는 말. 표(열 이름·근거)에 없는데 제목에 나오면 지어낸 것으로 본다
+const MEANING = /인구|인원|주민|가구|세대|학생|직원|환자|고객|회원|가입자|이용자|사용자|방문자|방문객|관객|매출|매상|수익|이익|이윤|손실|수입|소득|연봉|급여|비용|지출|예산|가격|금액|판매|주문|거래|생산|수출|점유율|면적|거리|무게|온도|강수|사망|출생|득표|투표|점수|성적|조회|구독/g;
+const COUNTER = /\d\s*(?:천|만|억|조)?\s*(명|원|달러|엔|유로|건|회|대|톤|kg|km|㎡|평|가구|점|시간|분|초|개)/g;
+
+/** AI가 쓴 제목 검사: 근거에 있는 숫자·뜻·단위만 쓰고, 원인·전망이 없어야 통과. about 은 '지역별 매출'처럼 무엇의 숫자인지 적은 말 */
+export function acceptTitle(title: string, facts: string[], about = ""): boolean {
   const t = title.trim();
   if (t.length < 4 || t.length > 80 || GUESS.test(t) || /[<>{}\n]/.test(t)) return false;
+  const known = [about, ...facts].join(" ");
+  if ((t.match(MEANING) ?? []).some((w) => !known.includes(w))) return false;
+  if ([...t.matchAll(COUNTER)].some((u) => ![...known.matchAll(COUNTER)].some((k) => k[1] === u[1]) && !known.includes(`(${u[1]})`))) return false;
   const ok = new Set(facts.flatMap(numbersIn));
   return numbersIn(t).every((n) => ok.has(n));
 }
