@@ -1,22 +1,28 @@
-# PRJ-0344 한눈(GLANCE) — 데이터 차트 임베드 서비스
+# PRJ-0344 한눈(GLANCE) — Fluent Data Studio
 
-## 프로젝트
-표 또는 CSV를 붙여넣으면 차트 후보와 추천 근거를 보여 주고, 차트를 편집해 외부 웹페이지에 삽입할 수 있는 반응형 웹 서비스다.
+**Latest: v1.2**
 
-## 문서 안내
-- [기획·디자인 개정안 v1.1](./PRJ-0344_기획-디자인-개정안_v1.1.md) — 제품 정의, MVP, 사용자 흐름, 차트 추천, 보안, 디자인, 수용 기준의 최신 기준
-- [설계 요약](./design.md) — 프로젝트 방향 요약
-- PRJ-0344_UI-설계서_v1.0.docx, PRJ-0344_기능정의서_v1.0.docx, PRJ-0344_API-설계서_v1.0.docx, PRJ-0344_디자인시스템_v1.0.docx — 이전 버전 산출물. v1.1 개정안과 충돌하는 항목은 v1.1을 우선하며, 개발 착수 전 재발행 필요
-- PRJ-0344_모바일-인터랙티브-프로토타입-디자인-시안.html — 모바일 반응형 시안. 기능 동작이나 서버 연동을 보장하지 않는 시각 검증용 프로토타입
-- mobile-preview.png, 디자인 콘셉트 보드 및 화면 콜라주 — 이전 시안 이미지
+표/CSV를 차트로 만들고 외부 웹페이지에 임베드하는 데이터 시각화 서비스다. Windows 11 Fluent Design을 모바일 UX에 맞게 재해석했다.
 
-## 플랫폼 및 MVP
-- 제작자: 반응형 웹 앱
-- 독자: 외부 페이지에 삽입되는 임베드 차트 뷰어
-- 네이티브 모바일 앱, 실시간 외부 데이터 연결, 대시보드 묶음은 MVP 제외
-- 기본 흐름: 입력 → 검사 → 추천 → 편집 → 공개 설정 → 게시/임베드 → 데이터 교체
+## 최신 산출물 — 개발/디자인 기준은 아래 2개만 사용
+1. [제품·모바일 UX/UI 기준서 v1.2](./PRJ-0344_제품-모바일-UXUI-기준서_v1.2.md) — 콘셉트, 주요 화면, 컴포넌트, 사용자 흐름, 접근성, 수용 기준
+2. [실제 조작 가능한 모바일 프로토타입 v1.2](./PRJ-0344_모바일-인터랙티브-프로토타입_v1.2.html) — 브라우저에서 직접 탭·입력·차트 변경·게시 플로우 체험
 
-## 문서 상태와 주의
-현재 저장소에는 설계 산출물이 있으나 실행 가능한 제품 코드와 자동화 시험이 확인되지 않았다. 따라서 기능·한도·가격·성능은 구현 완료 사실이 아니라 설계 항목이다. 숫자 기준과 유료 요금은 기술/시장 검증 후 확정한다.
+## 디자인 요약
+- Windows 11 Fluent Design-inspired: Calm, Effortless, Personal, Familiar, Coherent
+- Mica-inspired 기본 표면, Acrylic-inspired 임시 표면, 둥근 카드와 절제된 레이어
+- 네이비 + 옅은 자몽 + 중립 회색, 녹색/청록색 제외
+- 홈 / 만들기 / 보관함 / 설정의 4탭 구조
+- 데이터 입력 → 추천 → 편집 → 게시의 제작 플로우
 
-상세한 개정 사유, 보안 요구사항, 디자인 토큰 및 출시 전 수용 기준은 v1.1 개정안을 참고한다.
+## 프로토타입 범위
+HTML 프로토타입은 샘플 데이터를 사용하는 프런트엔드 UX 데모다. 브라우저에서 직접 조작할 수 있지만 계정, 클라우드 저장, 실제 AI, 결제, 서버 게시/임베드는 연결되지 않았다.
+
+## 구버전 문서
+v1.0 및 v1.1 문서는 기록/참고용이다. 최신 기획·디자인·개발 작업은 v1.2 기준서와 v1.2 프로토타입만 기준으로 삼는다. 구버전 문서와 충돌하면 v1.2를 우선한다.
+
+## 참고
+- [Figma Community 모바일 앱](https://www.figma.com/ko-kr/community/mobile-apps?resource_type=files&editor_type=figma)
+- [Figma Mobile UI Kit](https://www.figma.com/templates/mobile-ui-kit/)
+- [Microsoft Windows 11 디자인 원칙](https://learn.microsoft.com/en-us/windows/apps/design/design-principles)
+- [Microsoft Windows 앱 디자인 리소스](https://learn.microsoft.com/ko-kr/windows/apps/design/downloads)
