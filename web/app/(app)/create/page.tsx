@@ -5,10 +5,11 @@ import { DataTable } from "@/components/Chart";
 import { Icon } from "@/components/Icon";
 import { Stepper } from "@/components/Shell";
 import type { Role } from "@/lib/core.ts";
+import { FILE_TYPES, readTableFile } from "@/lib/readFile.ts";
 import { SAMPLES } from "@/lib/samples.ts";
 import { EMPTY, useStore } from "@/lib/store";
 import { analyze } from "@/lib/useChart";
-import { readXlsx, type Sheet } from "@/lib/xlsx";
+import type { Sheet } from "@/lib/xlsx.ts";
 
 const RESET = { axis: "auto", fold: false, dismissed: {} } as const;
 const ROLE: Record<Role, string> = { date: "날짜", number: "숫자", category: "항목 이름", skip: "쓰지 않음" };
@@ -35,21 +36,9 @@ export default function Create() {
   };
   const open = async (f?: File) => {
     if (!f) return;
-    if (/\.(numbers|ods|pdf|hwpx?)$/i.test(f.name)) return toast("이 파일은 열어서 표를 복사해 붙여넣어 주세요");
-    if (f.size > 3_000_000) return toast("3MB보다 작은 파일을 골라 주세요");
-    const buf = await f.arrayBuffer(), name = f.name.replace(/\.[^.]+$/, "").replace(/_/g, " ").slice(0, 80);
-    setSheets([]);
-    if (/\.xls[xm]?$/i.test(f.name)) {
-      try {
-        const list = await readXlsx(buf);
-        load(list[0].text, name);
-        if (list.length > 1) setSheets(list);
-      } catch (e) { toast(e instanceof Error && /[가-힣]/.test(e.message) ? e.message : "엑셀 파일을 읽지 못했어요. 표를 복사해 붙여넣어 주세요"); }
-      return;
-    }
-    let t: string;
-    try { t = new TextDecoder("utf-8", { fatal: true }).decode(buf); } catch { t = new TextDecoder("euc-kr").decode(buf); } // 엑셀 한글 CSV
-    load(t, name);
+    const r = await readTableFile(f);
+    if ("error" in r) return toast(r.error);
+    load(r.text, r.name); setSheets(r.sheets);
   };
   const setRole = (i: number, r: Role) => { if (a.error === null) setDraft({ roles: a.roles.map((x, j) => (j === i ? r : x)), type: null }); };
 
@@ -69,7 +58,7 @@ export default function Create() {
           <div className="tools">
             <button className="btn soft" onClick={paste}><Icon name="paste" />복사한 표 붙여넣기</button>
             <button className="btn soft" onClick={() => file.current?.click()}><Icon name="file" />파일 열기</button>
-            <input ref={file} type="file" accept=".xlsx,.xlsm,.csv,.tsv,.txt,.json,.ndjson,.xml,text/csv,application/json,text/xml,application/xml" hidden onChange={(e) => { open(e.target.files?.[0]); e.target.value = ""; }} />
+            <input ref={file} type="file" accept={FILE_TYPES} hidden onChange={(e) => { open(e.target.files?.[0]); e.target.value = ""; }} />
           </div>
           {sheets.length > 0 && (
             <label className="card setting"><Icon name="table" /><span><b>시트 고르기</b><small>이 파일에 표가 {sheets.length}개 있어요</small></span>

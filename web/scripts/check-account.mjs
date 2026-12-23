@@ -3,12 +3,12 @@
 import { chromium } from "playwright";
 import { db, start } from "./mock-server.mjs";
 const B = "http://localhost:3000", out = "layout-check/", errs = [], ok = (c, m) => { if (!c) errs.push(m); };
-const stop = start(B), b = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH }), first = structuredClone(db);
+const stop = start(B), b = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH, args: ["--host-resolver-rules=MAP blog.example.com:80 127.0.0.1:5000, MAP other.example.org:80 127.0.0.1:5001"] }), first = structuredClone(db);
 for (const [w, h] of [[390, 844], [884, 1104], [1440, 900], [320, 700]]) {
   Object.assign(db, structuredClone(first));
   const c = await b.newContext({ viewport: { width: w, height: h }, hasTouch: w < 1000 }); await c.grantPermissions(["clipboard-read", "clipboard-write"], { origin: B });
   const p = await c.newPage(); p.setDefaultTimeout(9000);
-  p.on("pageerror", (e) => errs.push(w + " " + e)); p.on("console", (m) => m.type() === "error" && !/status of (403|409|500)/.test(m.text()) && errs.push(w + " " + m.text().slice(0, 200)));
+  p.on("pageerror", (e) => errs.push(w + " " + e)); p.on("console", (m) => m.type() === "error" && !/status of (403|409|500)|frame-ancestors/.test(m.text()) && errs.push(w + " " + m.text().slice(0, 200)));
   const shot = async (n, pg = p) => { await pg.waitForTimeout(350); const o = await pg.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth); ok(o <= 0, `${w} ${n} 넘침 ${o}`); await pg.screenshot({ path: `${out}g${w}-${n}.png`, fullPage: true }); };
   const make = async (s) => { await p.goto(B + "/create"); await p.getByRole("button", { name: s }).click(); await p.waitForTimeout(400); await p.getByRole("button", { name: "추천 차트 보기" }).click(); await p.waitForURL("**/recommend"); await p.getByRole("button", { name: "이 차트로 편집하기" }).click(); await p.waitForURL("**/edit"); };
   const save = () => p.getByRole("button", { name: "보관함에 저장" }).click(), btn = (n) => p.getByRole("button", { name: n, exact: true }), say = (t) => p.getByText(t).first().waitFor();
@@ -40,9 +40,29 @@ for (const [w, h] of [[390, 844], [884, 1104], [1440, 900], [320, 700]]) {
     await p.getByRole("switch", { name: /표시/ }).click(); db.fail = true; await btn("다시 게시").click(); await say("게시하지 못했어요"); await r.reload(); await f.getByText("불러오지 못했어요").waitFor(); db.fail = false;
     await btn("게시 멈추기").click(); await btn("멈추기").click(); await say("게시를 멈췄어요"); await r.reload(); await f.getByText("지금은 볼 수 없는").waitFor(); await shot("6gone", r);
     await btn("게시하기").click(); await btn("게시됨").waitFor(); ok(db.embeds[0].code === first1.code, w + " 멈춘 뒤 코드");
+    // 조회 수: 독자가 연 것만, 30분 안 새로 고침은 한 번
+    db.views.length = 0; const r2 = await rc.newPage(); await r2.goto("http://blog.example.com/"); await r2.frameLocator("iframe").locator(".chart svg").waitFor(); await r2.waitForTimeout(300); await r2.reload(); await r2.frameLocator("iframe").locator(".chart svg").waitFor(); await r2.waitForTimeout(300); ok(db.views.join() === "blog.example.com", w + " 조회 수 " + db.views.join());
+    // 허용할 사이트: 주소를 붙여넣어도 이름만, 다른 사이트·출처를 숨긴 사이트·직접 열기는 막힘
+    const site = p.getByLabel("허용할 사이트"); await site.fill("엉뚱한 글"); await btn("넣기").click(); await say("사이트 주소를 확인해"); await site.fill("https://www.example.com/post/1"); await btn("넣기").click(); await say("허용할 사이트를 바꿨어요"); ok(db.embeds[0].domains.join() === "example.com", w + " 사이트 " + db.embeds[0].domains);
+    const link = `${B}/e/${first1.code}`, bad = await rc.newPage(), inner = bad.frameLocator("iframe");
+    await r2.reload(); await r2.frameLocator("iframe").locator(".chart svg").waitFor();
+    await bad.goto("http://other.example.org/"); await inner.getByText("허용한 사이트에서만").waitFor(); ok(!(await bad.frames()[1].content()).includes("새 제목"), w + " 막힌 화면에 내용"); await shot("b-block", bad);
+    await bad.goto("http://other.example.org/quiet"); await bad.waitForTimeout(500); ok(await inner.locator(".chart").count().catch(() => 0) === 0, w + " 출처 숨긴 사이트에서 열림");
+    await bad.goto(link); await bad.getByText("허용한 사이트에서만").waitFor(); ok(!(await bad.title()).includes("새 제목"), w + " 막힌 제목"); await shot("c-access");
+    await p.getByRole("button", { name: "example.com 빼기" }).click(); await p.waitForTimeout(400); await bad.goto(link); await bad.locator(".chart svg").waitFor();
+    // 공개 범위: 검색 허용, 나만 보기 (주인은 직접 열면 보임), 되돌리기
+    const robots = () => bad.locator('meta[name="robots"]').first().getAttribute("content"); ok((await robots()).includes("noindex"), w + " 링크는 검색 제외");
+    await p.getByRole("radio", { name: /검색에도 공개/ }).click(); await say("볼 수 있는 사람을 바꿨어요"); await bad.goto(link); ok(!(await robots()).includes("noindex"), w + " 검색 허용"); ok((await (await bad.request.get(B + "/sitemap.xml")).text()).includes(first1.code), w + " 사이트맵");
+    await p.getByRole("radio", { name: /^나만/ }).click(); await say("이제 나만 볼 수 있어요"); await bad.goto(link); await bad.getByText("지금은 볼 수 없는").waitFor(); ok(await btn("복사").count() === 0, w + " 나만일 때 코드"); await shot("d-private");
+    const me = await c.newPage(); await me.goto(link); await me.getByText("나만 볼 수 있는 차트예요").waitFor(); await me.locator(".chart svg").waitFor(); await shot("e-me", me); await me.close(); await r2.reload(); await r2.frameLocator("iframe").getByText("지금은 볼 수 없는").waitFor();
+    db.fail = true; await p.getByRole("radio", { name: /링크를 아는/ }).click(); await say("바꾸지 못했어요"); ok(await p.getByRole("radio", { name: /^나만/ }).getAttribute("aria-checked") === "true", w + " 실패 뒤 범위"); db.fail = false; await p.getByRole("radio", { name: /링크를 아는/ }).click(); await say("볼 수 있는 사람을 바꿨어요");
+    // 데이터만 바꾸기: 같은 코드, 같은 모양
+    await p.getByRole("link", { name: "데이터만 바꾸기" }).click(); await p.waitForURL("**/replace/**"); const area = p.getByLabel("새 표 데이터"); await area.fill("지역,이익\n서울,5\n부산,3"); await say("전에 쓰던 열이 없어요: 매출"); await shot("f-lost");
+    await area.fill("지역,매출\n서울,900\n제주,700\n합계,1600"); await say("열은 그대로예요"); await p.getByLabel(/^제목/).fill("12월 지역 매출"); await shot("g-replace"); await btn("바꾸고 다시 게시").click(); await p.waitForURL("**/publish/**"); await say("붙인 곳에도 새 데이터가");
+    ok(db.embeds.length === 1 && db.embeds[0].code === first1.code && db.embeds[0].data.theme === "dark" && db.embeds[0].data.model.labels.join() === "서울,제주" && db.charts.length === 2, w + " 바꾼 자료"); await r2.reload(); await r2.frameLocator("iframe").getByRole("heading", { name: "12월 지역 매출" }).waitFor(); await btn("게시됨").waitFor(); await say(/^조회 \d/); await shot("h-stats");
     // 보관함: 거르기, 게시 중 지우기, 되돌리면 코드도 살아남
     await p.goto(B + "/library"); await p.getByRole("radio", { name: /게시 중 1/ }).click(); ok(await p.locator(".chart-card").count() === 1, w + " 거르기"); await shot("7lib");
-    await p.getByRole("button", { name: "새 제목 삭제" }).click(); await say("붙여 둔 곳에서도 사라져요"); await shot("8ask"); await btn("지우기").click(); await btn("되돌리기").waitFor(); ok(!db.embeds.length, w + " 지우기"); await btn("되돌리기").click(); await p.waitForTimeout(500); ok(db.embeds[0]?.code === first1.code && db.charts.length === 2, w + " 되돌리기");
+    await p.getByRole("button", { name: "12월 지역 매출 삭제" }).click(); await say("조회 수도 지워져요"); await shot("8ask"); await btn("지우기").click(); await btn("되돌리기").waitFor(); ok(!db.embeds.length, w + " 지우기"); await btn("되돌리기").click(); await p.waitForTimeout(500); ok(db.embeds[0]?.code === first1.code && db.charts.length === 2, w + " 되돌리기");
     // 나머지 앱 화면은 남의 사이트 안에서 열리지 않는다
     db.host = `<iframe src="${B}/settings"></iframe>`; await r.goto("http://localhost:5000"); await r.waitForTimeout(500); ok(!r.frames()[1]?.url().includes("/settings") || await r.frames()[1].locator("h1").count() === 0, w + " 앱 화면이 끼워짐"); await rc.close();
     // 로그아웃, 소셜 로그인 뒤 만들던 차트 이어 게시

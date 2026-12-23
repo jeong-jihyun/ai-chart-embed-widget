@@ -17,9 +17,9 @@ const ago = (t: number) => {
 };
 
 export function ChartCard({ chart, removable = false }: { chart: SavedChart; removable?: boolean }) {
-  const { setDraft, remove, restore, toast, user, live } = useStore();
+  const { setDraft, remove, restore, toast, user, info } = useStore();
   const [ask, setAsk] = useState(false);
-  const on = live.includes(chart.id);
+  const pub = info[chart.id], on = !!pub;
   const drop = async () => {
     setAsk(false);
     if (await remove(chart.id)) toast("차트를 지웠어요", { label: "되돌리기", run: () => void restore(chart) }); else toast("지우지 못했어요. 다시 눌러 주세요");
@@ -34,13 +34,13 @@ export function ChartCard({ chart, removable = false }: { chart: SavedChart; rem
       <button className="open" onClick={() => { setDraft(draft); router.push("/create/edit"); }} aria-label={`${chart.title} 열기`}>
         <div className="thumb">{model && <Chart model={model} raw={a.error === null ? a.raw : undefined} type={chart.type} title={chart.title} height={110} mini axis={chart.axis} fold={chart.fold} palette={chart.palette} />}</div>
         {warns.length > 0 && <span className="badge"><Icon name="warn" size={15} />확인 {warns.length}</span>}
-        <span className="chart-meta"><b>{chart.title}</b><small>{CHART_NAME[chart.type]} · {ago(chart.updatedAt)}{on && <em className="on-air"> · 게시 중</em>}</small></span>
+        <span className="chart-meta"><b>{chart.title}</b><small>{CHART_NAME[chart.type]} · {ago(chart.updatedAt)}{on && <em className="on-air"> · {pub.scope === "private" ? "나만 보기" : `게시 중 · 조회 ${pub.views.toLocaleString("ko-KR")}`}</em>}</small></span>
       </button>
       {removable && !ask && <div className="card-tools">
         {user && <Link className="btn" href={`/publish/${chart.id}`} aria-label={`${chart.title} ${on ? "게시 관리" : "게시"}`}>{on ? "게시 관리" : "게시"}</Link>}
         <button className="icon-btn" aria-label={`${chart.title} 삭제`} onClick={() => (on ? setAsk(true) : void drop())}><Icon name="trash" size={20} /></button>
       </div>}
-      {ask && <div className="card-ask" role="alert"><p>게시 중인 차트예요. 지우면 붙여 둔 곳에서도 사라져요.</p><div className="tools"><button className="btn danger" onClick={() => void drop()}>지우기</button><button className="btn" onClick={() => setAsk(false)}>취소</button></div></div>}
+      {ask && <div className="card-ask" role="alert"><p>게시 중인 차트예요. 지우면 붙여 둔 곳에서도 사라지고 조회 수도 지워져요.</p><div className="tools"><button className="btn danger" onClick={() => void drop()}>지우기</button><button className="btn" onClick={() => setAsk(false)}>취소</button></div></div>}
     </article>
   );
 }

@@ -1,4 +1,5 @@
 import { usesRaw, type AxisStart, type ChartModel, type ChartType } from "./core.ts";
+import { SB_KEY, SB_URL } from "./config.ts";
 
 /** 게시한 차트 한 벌. 독자에게 나가는 것은 이것뿐이다. */
 export type EmbedData = {
@@ -41,3 +42,30 @@ export const isCode = (s: string) => /^[A-Za-z0-9]{12}$/.test(s);
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/\s+/g, " ");
 export const embedCode = (url: string, title: string, height: number) =>
   `<iframe src="${url}" title="${esc(title)}" width="100%" height="${height}" style="border:0;display:block;max-width:760px" loading="lazy"></iframe>`;
+
+/* ---------- 볼 수 있는 사람 ---------- */
+export type Scope = "public" | "link" | "private";
+export const SCOPE_NAME: Record<Scope, string> = { public: "검색에도 공개", link: "링크를 아는 사람", private: "나만" };
+export const MAX_DOMAINS = 10;
+
+/** 주소를 붙여넣어도 사이트 이름만 남긴다. https://www.a.com/글 → a.com */
+export function cleanDomain(input: string): string | null {
+  const s = input.trim();
+  if (!s || /\s/.test(s)) return null;
+  try {
+    const h = new URL(/^[a-z]+:\/\//i.test(s) ? s : `https://${s}`).hostname.toLowerCase().replace(/^www\./, "").replace(/\.$/, "");
+    return h.length <= 120 && /^([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z][a-z0-9-]*$/.test(h) ? h : null;
+  } catch { return null; }
+}
+/** 적어 둔 사이트이거나 그 아래 주소인지 (a.com 이면 blog.a.com 도 된다) */
+export const hostAllowed = (host: string, domains: string[]) => domains.some((d) => host === d || host.endsWith(`.${d}`));
+/** 브라우저가 지키는 규칙(CSP): 이 사이트들 안에서만 열린다 */
+export const frameRule = (domains: string[]) => `frame-ancestors 'self' ${domains.filter((d) => cleanDomain(d) === d).flatMap((d) => [`https://${d}`, `https://*.${d}`, `http://${d}`, `http://*.${d}`]).join(" ")}`.trim();
+export const hostOf = (url: string | null) => { try { return url ? new URL(url).hostname.toLowerCase() : ""; } catch { return ""; } };
+
+export async function rpc<T>(name: string, body: object, ms = 8000): Promise<T> {
+  const r = await fetch(`${SB_URL}/rest/v1/rpc/${name}`, { method: "POST", cache: "no-store", signal: AbortSignal.timeout(ms), headers: { apikey: SB_KEY, "content-type": "application/json" }, body: JSON.stringify(body) });
+  if (!r.ok) throw new Error(`${name} ${r.status}`);
+  const t = await r.text();
+  return (t ? JSON.parse(t) : null) as T;
+}

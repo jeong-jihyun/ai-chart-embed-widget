@@ -1,7 +1,7 @@
 "use client";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { AxisStart, ChartType, Role, WarnCode } from "./core.ts";
-import { dropAll, dropChart, fetchCharts, fetchEmbed, fetchLive, putChart, restoreEmbed, sb, type Embed, type SaveError } from "./supabase.ts";
+import { dropAll, dropChart, fetchCharts, fetchEmbed, fetchLive, putChart, restoreEmbed, sb, type Embed, type LiveInfo, type SaveError } from "./supabase.ts";
 
 export type Palette = "blue" | "orange" | "purple" | "pink";
 
@@ -36,10 +36,12 @@ type Store = {
   charts: SavedChart[]; // 로그인했으면 내 계정의 차트, 아니면 이 브라우저의 차트
   local: SavedChart[]; // 이 브라우저에만 있는 차트
   live: string[]; // 게시 중인 차트 번호
+  info: Record<string, LiveInfo>; // 게시 중인 차트의 공개 범위와 조회 수
   loading: boolean;
   loadError: boolean;
   reload: () => Promise<void>;
   save: (c: Draft & { type: ChartType }) => Promise<{ id: string; error: SaveError }>;
+  update: (c: SavedChart) => Promise<SaveError>; // 만들던 표는 그대로 두고 저장한 차트만 바꾼다
   remove: (id: string) => Promise<boolean>;
   restore: (c: SavedChart) => Promise<void>;
   clearAll: () => Promise<boolean>;
@@ -69,7 +71,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [draft, setD] = useState<Draft>(EMPTY);
   const [local, setLocal] = useState<SavedChart[]>([]);
   const [mine, setMine] = useState<SavedChart[]>([]);
-  const [live, setLive] = useState<string[]>([]);
+  const [info, setInfo] = useState<Record<string, LiveInfo>>({});
   const gone = useRef(new Map<string, Embed>()); // 방금 지운 차트의 게시 정보 (되돌리기용)
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(false);
@@ -89,7 +91,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       const next = u ? toUser(u) : null;
       if ((next?.id ?? null) === who.current) return;
       who.current = next?.id ?? null;
-      setMine([]); setLive([]); gone.current.clear(); setLoadError(false); setLoading(!!next); setUser(next);
+      setMine([]); setInfo({}); gone.current.clear(); setLoadError(false); setLoading(!!next); setUser(next);
     };
     // 이 콜백 안에서 sb를 기다리면 서로 막히므로 값만 옮긴다
     const { data } = sb.auth.onAuthStateChange((e, session) => { apply(session?.user); if (e === "INITIAL_SESSION" && on) setReady(true); });
@@ -100,10 +102,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const reload = useCallback(async () => {
     const id = who.current;
     if (!id) return;
-    const [{ list, error }, pub] = await Promise.all([fetchCharts().catch(() => ({ list: [], error: "network" as const })), fetchLive().catch(() => ({ ids: [], error: "network" as const }))]);
+    const [{ list, error }, pub] = await Promise.all([fetchCharts().catch(() => ({ list: [], error: "network" as const })), fetchLive().catch(() => ({ live: {}, error: "network" as const }))]);
     if (who.current !== id) return;
     if (!error) setMine(list.map((c) => ({ ...EMPTY, ...OLD, ...c })));
-    if (!pub.error) setLive(pub.ids);
+    if (!pub.error) setInfo(pub.live);
     setLoadError(!!error); setLoading(false);
   }, []);
   useEffect(() => {
@@ -135,13 +137,14 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const setDraft = useCallback((d: Partial<Draft>) => setD((p) => ({ ...p, ...d })), []);
 
   const value = useMemo<Store>(() => {
+    const live = Object.keys(info), off = (id: string) => setInfo(({ [id]: _, ...rest }) => rest);
     const putLocal = (next: SavedChart[]) => { const ok = write("glance.charts", next); if (ok) setLocal(next); return ok; };
     const sorted = (l: SavedChart[]) => [...l].sort((a, b) => b.updatedAt - a.updatedAt);
     const add = (c: SavedChart) => (l: SavedChart[]) => sorted([c, ...l.filter((x) => x.id !== c.id)]);
     const wipeDraft = () => { setD(EMPTY); write("glance.draft", EMPTY); };
     const net = (p: Promise<SaveError>) => p.catch(() => "network" as const);
     return {
-      ready, draft, setDraft, settings, toast, user, local, live, loading, loadError, reload, charts: user ? mine : local,
+      ready, draft, setDraft, settings, toast, user, local, live, info, loading, loadError, reload, charts: user ? mine : local,
       save: async (c) => {
         const item: SavedChart = { ...c, id: c.id ?? crypto.randomUUID(), updatedAt: Date.now() };
         if (user) {
@@ -152,6 +155,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         wipeDraft();
         return { id: item.id, error: "" };
       },
+      update: async (c) => {
+        if (!user) return putLocal(add(c)(local)) ? "" : "full";
+        const err = await net(putChart(c));
+        if (!err) setMine(add(c));
+        return err;
+      },
       remove: async (id) => {
         if (!user) return putLocal(local.filter((c) => c.id !== id));
         if (live.includes(id)) {
@@ -160,7 +169,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           if (r.embed) gone.current.set(id, r.embed);
         }
         if (await net(dropChart(id))) return false;
-        setLive((l) => l.filter((x) => x !== id));
+        off(id);
         setMine((l) => l.filter((c) => c.id !== id));
         return true;
       },
@@ -171,10 +180,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         const e = gone.current.get(c.id);
         if (!e) return;
         if (await net(restoreEmbed(e))) toast("차트는 되돌렸지만 게시는 되살리지 못했어요. 다시 게시해 주세요");
-        else { gone.current.delete(c.id); setLive((l) => [...l, c.id]); }
+        else { gone.current.delete(c.id); if (e.live) setInfo((l) => ({ ...l, [c.id]: { scope: e.scope, views: 0 } })); }
       },
       clearAll: async () => {
-        if (user) { if (await net(dropAll(user.id))) return false; setMine([]); setLive([]); } else if (!putLocal([])) return false;
+        if (user) { if (await net(dropAll(user.id))) return false; setMine([]); setInfo({}); } else if (!putLocal([])) return false;
         wipeDraft();
         return true;
       },
@@ -196,7 +205,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       },
       setSettings: (s) => { const next = { ...settings, ...s }; setS(next); write("glance.settings", next); },
     };
-  }, [ready, draft, setDraft, user, mine, local, live, loading, loadError, reload, settings, toast]);
+  }, [ready, draft, setDraft, user, mine, local, info, loading, loadError, reload, settings, toast]);
 
   return (
     <Ctx.Provider value={value}>

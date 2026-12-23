@@ -247,3 +247,13 @@ test("게시: 그리지 않은 열과 원본은 내보내지 않는다", async (
   assert.ok(isCode(newCode())); assert.notEqual(newCode(), newCode());
   assert.ok(!embedCode("https://x/e/1", '"><script>', 400).includes("<script>"));
 });
+
+test("허용할 사이트: 주소를 이름으로 줄이고, 비슷한 이름은 통과시키지 않는다", async () => {
+  const { cleanDomain, hostAllowed, frameRule } = await import("../lib/embed.ts");
+  assert.equal(cleanDomain(" https://www.MyBlog.tistory.com/12?a=1 "), "myblog.tistory.com");
+  assert.equal(cleanDomain("한글.한국"), "xn--bj0bj06e.xn--3e0b707e");
+  for (const x of ["", "com", "a b.com", "127.0.0.1", "localhost", "a.com;script-src *", "javascript:alert(1)"]) assert.equal(cleanDomain(x), null, x);
+  assert.ok(hostAllowed("a.com", ["a.com"]) && hostAllowed("blog.a.com", ["a.com"]));
+  assert.ok(!hostAllowed("evil-a.com", ["a.com"]) && !hostAllowed("a.com.evil.com", ["a.com"]) && !hostAllowed("", ["a.com"]));
+  assert.ok(!frameRule(["a.com; script-src *"]).includes("script-src"));
+});

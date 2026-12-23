@@ -1,7 +1,7 @@
 // 공용 Supabase(다른 프로젝트와 함께 씀)
 import { createClient } from "@supabase/supabase-js";
 import { SB_KEY, SB_URL } from "./config.ts";
-import type { EmbedData } from "./embed.ts";
+import type { EmbedData, Scope } from "./embed.ts";
 import type { Draft, SavedChart } from "./store.tsx";
 
 export const sb = createClient(
@@ -32,17 +32,19 @@ export async function dropAll(owner: string): Promise<SaveError> {
 }
 
 /* ---------- 게시 ---------- */
-export type Embed = { code: string; chart_id: string; live: boolean; published_at: string; data: EmbedData };
-export async function fetchLive(): Promise<{ ids: string[]; error: SaveError }> {
-  const { data, error } = await sb.from("glance_embeds").select("chart_id").eq("live", true);
-  return { ids: (data ?? []).map((r) => r.chart_id as string), error: reason(error) };
+export type Embed = { code: string; chart_id: string; live: boolean; published_at: string; data: EmbedData; scope: Scope; domains: string[] };
+export type Rule = Pick<Embed, "scope" | "domains">;
+export type LiveInfo = { scope: Scope; views: number };
+export async function fetchLive(): Promise<{ live: Record<string, LiveInfo>; error: SaveError }> {
+  const { data, error } = await sb.rpc("glance_live");
+  return { live: Object.fromEntries(((data ?? []) as ({ chart_id: string } & LiveInfo)[]).map((r) => [r.chart_id, { scope: r.scope, views: Number(r.views) }])), error: reason(error) };
 }
 export async function fetchEmbed(chartId: string): Promise<{ embed: Embed | null; error: SaveError }> {
-  const { data, error } = await sb.from("glance_embeds").select("code,chart_id,live,published_at,data").eq("chart_id", chartId).limit(1);
+  const { data, error } = await sb.from("glance_embeds").select("code,chart_id,live,published_at,data,scope,domains").eq("chart_id", chartId).limit(1);
   return { embed: ((data ?? [])[0] as Embed) ?? null, error: reason(error) };
 }
-export async function putEmbed(chartId: string, data: EmbedData, code: string, exists: boolean): Promise<{ embed: Embed | null; error: SaveError }> {
-  const now = new Date().toISOString(), change = { data, live: true, published_at: now };
+export async function putEmbed(chartId: string, data: EmbedData, code: string, rule: Rule, exists: boolean): Promise<{ embed: Embed | null; error: SaveError }> {
+  const now = new Date().toISOString(), change = { data, live: true, published_at: now, ...rule };
   const update = () => sb.from("glance_embeds").update(change).eq("chart_id", chartId).select("code").limit(1);
   if (!exists) {
     const { error } = await sb.from("glance_embeds").insert({ code, chart_id: chartId, ...change });
@@ -59,4 +61,17 @@ export async function stopEmbed(chartId: string): Promise<SaveError> {
 /** 지운 차트를 되돌릴 때 붙여 둔 코드도 그대로 살린다 */
 export async function restoreEmbed(e: Embed): Promise<SaveError> {
   return reason((await sb.from("glance_embeds").insert(e)).error);
+}
+export async function setRule(chartId: string, rule: Rule): Promise<SaveError> {
+  return reason((await sb.from("glance_embeds").update(rule).eq("chart_id", chartId)).error);
+}
+export type ViewStats = { total: number; days: { day: string; n: number }[]; hosts: { host: string; n: number }[] };
+export async function fetchStats(code: string): Promise<ViewStats | null> {
+  const { data, error } = await sb.rpc("glance_stats", { p_code: code });
+  return error ? null : (data as ViewStats);
+}
+/** '나만' 차트를 주인이 직접 열 때. 내 것이 아니면 DB가 주지 않는다. */
+export async function fetchPrivate(code: string): Promise<EmbedData | null> {
+  const { data } = await sb.from("glance_embeds").select("data").eq("code", code).eq("live", true).limit(1);
+  return ((data ?? [])[0]?.data as EmbedData) ?? null;
 }
