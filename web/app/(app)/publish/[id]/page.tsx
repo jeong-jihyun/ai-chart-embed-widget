@@ -111,7 +111,7 @@ export default function Publish() {
             {!rule.domains.length && <Copy label="링크" hint="메신저로 보내거나, 링크로 넣는 곳에 쓰세요" value={url} />}</>}
             <a className="btn" href={url} target="_blank" rel="noopener">새 창에서 보기</a>
             <Link className="btn" href={`/replace/${id}`}><Icon name="table" size={20} />데이터만 바꾸기</Link>
-            <p className="muted small">붙인 뒤 차트가 안 보이면 그 블로그가 외부 코드를 막았을 수 있어요. 워드프레스닷컴은 요금제에 따라 막힐 수 있어요. 그럴 때는 링크나 편집 화면의 PNG 이미지를 쓰세요.</p>
+            <p className="muted small">붙인 뒤 차트가 안 보이면 그 블로그가 외부 코드를 막았을 수 있어요. 워드프레스는 관리자나 편집자 계정으로 올려야 하고, 워드프레스닷컴은 요금제에 따라 막힐 수 있어요. 그럴 때는 링크나 편집 화면의 PNG 이미지를 쓰세요.</p>
           </div>}
           {live && !secret && <Stats code={pub!.code} />}
           <Access value={rule} set={(v) => void allow(v)} busy={ruling || busy} />
