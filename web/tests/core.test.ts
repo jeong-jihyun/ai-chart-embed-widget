@@ -134,3 +134,56 @@ test("AI 제목 검사: 없는 숫자·원인·전망은 버린다", () => {
   assert.ok(!acceptTitle("이벤트 덕분에 신규 가입 910명", f));
   assert.ok(!acceptTitle("신규 가입 910명, 내년에도 늘 전망", f));
 });
+
+import { readFileSync, readdirSync } from "node:fs";
+test("JSON 모양별로 읽기", () => {
+  const same = (s: string, cols: string[], rows: string[][]) => { const t = T(s); assert.deepEqual(t.columns, cols); assert.deepEqual(t.rows, rows); assert.equal(t.delimiter, "json"); };
+  const R = [["가", "1"], ["나", "2"]];
+  same('[{"이름":"가","값":1},{"이름":"나","값":2}]', ["이름", "값"], R);
+  same('{"status":"ok","result":{"total":2,"items":[{"이름":"가","값":1},{"이름":"나","값":2}]}}', ["이름", "값"], R);
+  same('[["이름","값"],["가",1],["나",2]]', ["이름", "값"], R);
+  same('{"이름":["가","나"],"값":[1,2]}', ["이름", "값"], R);
+  same('{"가":1,"나":2}', ["항목", "값"], R);
+  same('{"매출":{"가":1,"나":2}}', ["항목", "값"], R);
+  same('{"이름":"가","값":1}\n{"이름":"나","값":2}\n', ["이름", "값"], R);
+  same('[{"이름":"가","판매":{"수":1}},{"이름":"나","판매":{"수":2},"비고":null}]', ["이름", "판매.수", "비고"], [["가", "1", ""], ["나", "2", ""]]);
+  assert.equal(T('[{"이름":"가, 나","값":"1,200"},{"값":3}]').rows[0][0], "가, 나");
+});
+test("JSON 오류 안내, JSON 이 아닌 글은 그대로", () => {
+  assert.match(err('[{"이름":"가","값":1},{"이름":"나"'), /JSON 형식/);
+  assert.match(err('["가","나"]'), /목록을 찾지/);
+  assert.match(err("[]"), /목록을 찾지/);
+  assert.match(err('[{"이름":"가","값":1}]'), /2행 이상/);
+  assert.equal(T("[매출],값\n가,1\n나,2").delimiter, "comma");
+});
+test("테스트 데이터 8개: 추천과 경고", () => {
+  const dir = new URL("./samples/", import.meta.url), read = (n: string) => M(readFileSync(new URL(readdirSync(dir).find((f) => f.startsWith(n))!, dir), "utf8"));
+  assert.deepEqual(["01", "02", "03", "04", "05", "06", "07", "08"].map((n) => rankChartTypes(read(n))[0].type), ["line", "bar", "bar", "line", "bar", "bar", "line", "line"]);
+  assert.equal(findWarnings(read("04"), look({ axis: 3000 }))[0].visualRatio, 4);
+  assert.equal(findWarnings(read("05"), look({ type: "donut" }))[0].code, "TOO_MANY_SLICES");
+  assert.equal(read("06").missingCells, 2);
+  assert.deepEqual(read("07").series[0].values, [62, 62, 18, 51]);
+  assert.equal(read("08").labels.length, 365);
+});
+test("XML 모양별로 읽기", () => {
+  const same = (s: string, cols: string[], rows: string[][]) => { const t = T(s); assert.deepEqual(t.columns, cols); assert.deepEqual(t.rows, rows); assert.equal(t.delimiter, "xml"); };
+  const R = [["가", "1"], ["나", "2"]];
+  same('<?xml version="1.0" encoding="UTF-8"?>\n<response><header><resultCode>00</resultCode></header><body><items><item><이름>가</이름><값>1</값></item><item><이름>나</이름><값>2</값></item></items><totalCount>2</totalCount></body></response>', ["이름", "값"], R);
+  same('<rows><row 이름="가" 값="1"/><row 이름=\'나\' 값="2" /></rows>', ["이름", "값"], R);
+  same("<!-- 메모 --><table><thead><tr><th>이름</th><th>값</th></tr></thead><tbody><tr><td>가</td><td>1</td></tr><tr><td>나</td><td>2</td></tr><tr><td>다</td><td>3</td></tr></tbody></table>", ["이름", "값"], [...R, ["다", "3"]]);
+  same('<ss:Workbook xmlns:ss="urn:x"><ss:Table><ss:Row><ss:Cell><ss:Data ss:Type="String">이름</ss:Data></ss:Cell><ss:Cell><ss:Data ss:Type="String">값</ss:Data></ss:Cell></ss:Row><ss:Row><ss:Cell><ss:Data ss:Type="String">가</ss:Data></ss:Cell><ss:Cell><ss:Data ss:Type="Number">1</ss:Data></ss:Cell></ss:Row><ss:Row><ss:Cell><ss:Data ss:Type="String">나</ss:Data></ss:Cell><ss:Cell><ss:Data ss:Type="Number">2</ss:Data></ss:Cell></ss:Row></ss:Table></ss:Workbook>', ["이름", "값"], R);
+  assert.deepEqual(T("<a><b><n>A&amp;B</n><v><![CDATA[1,200]]></v></b><b><n>&#44032;</n><v/></b></a>").rows, [["A&B", "1,200"], ["가", ""]]);
+});
+test("XML 오류 안내", () => {
+  assert.match(err("<a><b><n>1</n></b><b><n>2</b></a>"), /XML 형식/);
+  assert.match(err("<a><b>1</b>"), /XML 형식/);
+  assert.match(err("<a><b>1</b><c>2</c></a>"), /목록을 찾지/);
+  const t0 = Date.now(); parseTable("<a>" + "<b><n>x</n><v>1</v></b>".repeat(60000) + "</a>"); parseTable("<a " + "x ".repeat(100000)); assert.ok(Date.now() - t0 < 3000, "느림 " + (Date.now() - t0));
+});
+test("XML 테스트 데이터 3개", () => {
+  const dir = new URL("./samples/", import.meta.url), read = (n: string) => M(readFileSync(new URL(readdirSync(dir).find((f) => f.startsWith(n))!, dir), "utf8"));
+  const a = read("09"), b = read("10"), c = read("11");
+  assert.equal(rankChartTypes(a)[0].type, "line"); assert.deepEqual(a.series.map((s) => s.name), ["초미세먼지", "미세먼지"]); assert.equal(a.labels.length, 6);
+  assert.equal(b.labels[3], "운영 & 지원"); assert.deepEqual(b.series[0].values, [42, 31, 14, 19, 8]);
+  assert.deepEqual(c.labels, ["머그컵", "텀블러", "에코백", "노트"]); assert.equal(c.series[0].values[0], 1200);
+});

@@ -19,7 +19,7 @@ export default function Home() {
       <section className="hero">
         <div>
           <h1>표를 붙이면<br />차트가 돼요</h1>
-          <p>엑셀이나 구글 시트에서 표를 복사해 붙여넣으세요. 어울리는 차트를 이유와 함께 추천해 드려요.</p>
+          <p>엑셀 표나 CSV, JSON, XML을 붙여넣으세요. 어울리는 차트를 이유와 함께 추천해 드려요.</p>
           <div className="hero-actions">
             <button className="btn accent" onClick={() => start()}><Icon name="plus" />새 차트 만들기</button>
             {resume && <Link href="/create" className="btn on-dark">만들던 표 이어하기</Link>}

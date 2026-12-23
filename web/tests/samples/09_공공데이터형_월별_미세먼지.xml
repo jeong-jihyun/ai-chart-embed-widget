@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<response>
+  <header>
+    <resultCode>00</resultCode>
+    <resultMsg>NORMAL SERVICE</resultMsg>
+  </header>
+  <body>
+    <items>
+      <item>
+        <월>2026-07</월>
+        <초미세먼지>18.4</초미세먼지>
+        <미세먼지>31</미세먼지>
+      </item>
+      <item>
+        <월>2026-08</월>
+        <초미세먼지>16.9</초미세먼지>
+        <미세먼지>28</미세먼지>
+      </item>
+      <item>
+        <월>2026-09</월>
+        <초미세먼지>21.3</초미세먼지>
+        <미세먼지>35</미세먼지>
+      </item>
+      <item>
+        <월>2026-10</월>
+        <초미세먼지>24.8</초미세먼지>
+        <미세먼지>44</미세먼지>
+      </item>
+      <item>
+        <월>2026-11</월>
+        <초미세먼지>33.1</초미세먼지>
+        <미세먼지>58</미세먼지>
+      </item>
+      <item>
+        <월>2026-12</월>
+        <초미세먼지>35.6</초미세먼지>
+        <미세먼지>63</미세먼지>
+      </item>
+    </items>
+    <numOfRows>10</numOfRows>
+    <totalCount>6</totalCount>
+  </body>
+</response>

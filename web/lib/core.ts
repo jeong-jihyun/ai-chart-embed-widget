@@ -8,7 +8,7 @@ export type ChartType = "bar" | "line" | "donut" | "table";
 export type ParsedTable = {
   columns: string[];
   rows: string[][];
-  delimiter: "tab" | "comma" | "semicolon" | "pipe";
+  delimiter: "tab" | "comma" | "semicolon" | "pipe" | "json" | "xml";
   raggedRows: number; // 칸 수가 제목 줄과 다른 행
   headerGuessed: boolean; // 첫 줄이 모두 숫자라 열 이름을 대신 붙였는지
 };
@@ -107,6 +107,106 @@ function splitDelimited(text: string, d: string): string[][] {
   return rows.map((r) => r.map((x) => x.trim())).filter((r) => r.some((x) => x !== ""));
 }
 
+/* JSON 읽기: 목록, 목록을 감싼 것({"data":[…]}), 열별 목록, 이름-숫자 짝, 한 줄에 하나씩(NDJSON) */
+
+type Obj = Record<string, unknown>;
+const isObj = (v: unknown): v is Obj => typeof v === "object" && v !== null && !Array.isArray(v);
+const cellText = (v: unknown): string =>
+  v === null || v === undefined ? "" : typeof v === "object" ? (Array.isArray(v) ? v.map(cellText).join(", ") : JSON.stringify(v)) : String(v).replace(/\s*\n\s*/g, " ").trim();
+
+function flatten(o: Obj, prefix = "", depth = 0, out: Obj = {}): Obj {
+  for (const [k, v] of Object.entries(o)) {
+    if (isObj(v) && depth < 3) flatten(v, `${prefix}${k}.`, depth + 1, out);
+    else out[prefix + k] = v;
+  }
+  return out;
+}
+/** 표로 쓸 목록을 찾는다. 여러 개면 가장 긴 것 */
+function findList(v: unknown, depth = 0): unknown[] | null {
+  if (Array.isArray(v)) return v.some((x) => isObj(x) || Array.isArray(x)) ? v : null;
+  if (!isObj(v) || depth > 4) return null;
+  return Object.values(v).map((x) => findList(x, depth + 1)).filter((x): x is unknown[] => !!x).sort((a, b) => b.length - a.length)[0] ?? null;
+}
+
+/* XML 읽기: 되풀이되는 요소를 행으로 본다. 공공데이터 응답, HTML 표, 엑셀 XML 표도 읽는다 */
+const ENTITY: Obj = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " " };
+const unescape = (s: string) => s.replace(/&(#x[0-9a-f]+|#\d+|\w+);/gi, (all, e: string) => {
+  if (e[0] !== "#") return (ENTITY[e] as string) ?? all;
+  const n = /^#x/i.test(e) ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10);
+  return n > 0 && n <= 0x10ffff ? String.fromCodePoint(n) : all;
+});
+const TEXT = "값";
+
+function parseXml(text: string): Obj | null {
+  type Node = { name: string; obj: Obj; text: string };
+  const root: Node = { name: "", obj: {}, text: "" }, stack = [root];
+  const add = (o: Obj, k: string, v: unknown) => { if (k in o) { if (Array.isArray(o[k])) (o[k] as unknown[]).push(v); else o[k] = [o[k], v]; } else o[k] = v; };
+  const re = /<!--[\s\S]*?-->|<!\[CDATA\[([\s\S]*?)\]\]>|<\?[\s\S]*?\?>|<![^>]*>|<\/\s*([^\s>]+)\s*>|<([^\s/>!?]+)((?:\s+[^\s=/>]+\s*=\s*(?:"[^"]*"|'[^']*'))*)\s*(\/?)>/g;
+  let last = 0;
+  const close = () => { const n = stack.pop()!, t = n.text.trim(), has = Object.keys(n.obj).length > 0; if (has && t) n.obj[TEXT] = t; add(stack[stack.length - 1].obj, n.name, has ? n.obj : t); };
+  for (let m = re.exec(text); m; m = re.exec(text)) {
+    const between = text.slice(last, m.index); last = re.lastIndex;
+    if (between.includes("<")) return null; // 읽지 못한 태그
+    stack[stack.length - 1].text += unescape(between);
+    if (m[1] !== undefined) stack[stack.length - 1].text += m[1];
+    else if (m[2]) { if (stack.length < 2 || stack[stack.length - 1].name !== m[2].replace(/^.*:/, "")) return null; close(); }
+    else if (m[3]) {
+      const obj: Obj = {};
+      for (const a of m[4].matchAll(/([^\s=]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g)) if (!/^xmlns/.test(a[1])) obj[a[1].replace(/^.*:/, "")] = unescape(a[2] ?? a[3]);
+      stack.push({ name: m[3].replace(/^.*:/, ""), obj, text: "" });
+      if (m[5]) close();
+    }
+  }
+  return stack.length === 1 && Object.keys(root.obj).length && !text.slice(last).trim() ? root.obj : null;
+}
+/** <tr><td>…, <Row><Cell>… 처럼 칸 이름이 모두 같은 행이면 칸 목록으로 */
+function asCells(o: unknown): unknown[] | null {
+  if (!isObj(o)) return null;
+  const lists = Object.values(o).filter(Array.isArray);
+  if (lists.length !== 1 || lists[0].length < 2) return null;
+  return lists[0].map((c: unknown) => { let v = c; while (isObj(v)) v = v[TEXT] ?? Object.values(v).find((x) => isObj(x) || Array.isArray(x)) ?? ""; return v; });
+}
+
+/** JSON·XML 이 아니면 null */
+function dataGrid(text: string): { grid: string[][]; header: boolean; kind: "json" | "xml" } | { error: string } | null {
+  if (!/^<[?!\w]/.test(text)) { const j = jsonGrid(text); return j && ("error" in j ? j : { ...j, kind: "json" }); }
+  const data = parseXml(text.replace(/<\/?(?:thead|tbody|tfoot)(?:\s[^>]*)?>/gi, "")); // HTML 표의 제목 줄과 본문을 한 목록으로
+  if (!data) return { error: "XML 형식이 맞지 않아요. 열고 닫는 태그의 짝이 맞는지 확인해 주세요" };
+  const list = findList(data);
+  if (!list) return { error: "XML에서 표로 만들 목록을 찾지 못했어요. 같은 이름의 요소가 되풀이되면 행으로 읽어요" };
+  const cells = list.map(asCells);
+  if (cells.every((c): c is unknown[] => !!c)) return { header: false, kind: "xml", grid: cells.map((r) => r.map(cellText)) };
+  return { ...objectGrid(list), kind: "xml" };
+}
+function objectGrid(list: unknown[]): { grid: string[][]; header: boolean } {
+  const rows = list.filter(isObj).map((o) => flatten(o));
+  const keys = [...new Set(rows.flatMap((o) => Object.keys(o)))];
+  return { header: true, grid: [keys, ...rows.map((o) => keys.map((k) => cellText(o[k])))] };
+}
+
+/** JSON 이 아니면 null */
+function jsonGrid(text: string): { grid: string[][]; header: boolean } | { error: string } | null {
+  if (!/^(\[\s*[[{\]"\d-]|\{\s*["}])/.test(text)) return null;
+  let data: unknown;
+  try { data = JSON.parse(text); } catch {
+    const lines = text.split("\n").map((l) => l.trim().replace(/,$/, "")).filter(Boolean);
+    try { data = lines.length > 1 ? lines.map((l) => JSON.parse(l)) : undefined; } catch { data = undefined; }
+    if (data === undefined) return { error: "JSON 형식이 맞지 않아요. 괄호나 쉼표, 따옴표가 빠지지 않았는지 확인해 주세요" };
+  }
+  const list = findList(data);
+  if (!list) {
+    if (isObj(data)) {
+      const cols = Object.entries(data).filter((e): e is [string, unknown[]] => Array.isArray(e[1]) && e[1].length > 1);
+      if (cols.length > 1) return { header: true, grid: [cols.map((c) => c[0]), ...Array.from({ length: Math.max(...cols.map((c) => c[1].length)) }, (_, i) => cols.map((c) => cellText(c[1][i])))] };
+      const inner = Object.values(data).filter(isObj), pairs = Object.entries(inner.length === 1 && Object.keys(data).length <= 3 ? inner[0] : data).filter(([, v]) => typeof v !== "object" || v === null);
+      if (pairs.length > 1) return { header: true, grid: [["항목", "값"], ...pairs.map(([k, v]) => [k, cellText(v)])] };
+    }
+    return { error: "JSON에서 표로 만들 목록을 찾지 못했어요. [{\"월\": \"1월\", \"매출\": 100}, …] 모양이면 읽을 수 있어요" };
+  }
+  if (list.every(Array.isArray)) return { header: false, grid: (list as unknown[][]).map((r) => r.map(cellText)) };
+  return objectGrid(list);
+}
+
 function pickDelimiter(text: string): ParsedTable["delimiter"] {
   const lines = text.split("\n").filter((l) => l.trim()).slice(0, 20);
   if (lines.length && lines.filter((l) => l.includes("\t")).length >= lines.length / 2) return "tab";
@@ -117,21 +217,24 @@ function pickDelimiter(text: string): ParsedTable["delimiter"] {
 
 export function parseTable(input: string): ParseResult {
   const text = input.replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n").replace(/^\n+|\s+$/g, "");
-  if (!text.trim()) return { ok: false, error: "표를 붙여넣거나 CSV 파일을 골라 주세요" };
-  const delimiter = pickDelimiter(text);
-  let grid = splitDelimited(text, { tab: "\t", comma: ",", semicolon: ";", pipe: "|" }[delimiter]);
+  if (!text.trim()) return { ok: false, error: "표를 붙여넣거나 파일을 골라 주세요" };
+  const json = dataGrid(text.trim());
+  if (json && "error" in json) return { ok: false, error: json.error };
+  const delimiter = json ? json.kind : pickDelimiter(text);
+  let grid = json ? json.grid : splitDelimited(text, { tab: "\t", comma: ",", semicolon: ";", pipe: "|", json: "", xml: "" }[delimiter]);
+  if (!grid.length) return { ok: false, error: "제목 줄을 빼고 2행 이상 필요해요" };
   if (delimiter === "pipe") {
     grid = grid
       .map((r) => { const a = [...r]; if (a[0] === "") a.shift(); if (a[a.length - 1] === "") a.pop(); return a; })
       .filter((r) => !r.every((x) => /^:?-{2,}:?$/.test(x)));
   }
   // 오른쪽 끝이 통째로 빈 열은 버린다 (엑셀에서 넓게 복사한 경우)
-  let width = Math.max(...grid.map((r) => r.length));
+  let width = grid.reduce((n, r) => Math.max(n, r.length), 0);
   while (width > 1 && grid.every((r) => !r[width - 1])) width--;
   if (width < 2) return { ok: false, error: "열이 2개 이상인 표를 붙여넣어 주세요" };
 
   const first = grid[0];
-  const headerGuessed = first.filter(Boolean).length >= 2 && first.filter(Boolean).every((x) => parseNumber(x) !== null && !isYear(x));
+  const headerGuessed = !json?.header && first.filter(Boolean).length >= 2 && first.filter(Boolean).every((x) => parseNumber(x) !== null && !isYear(x));
   const body = headerGuessed ? grid : grid.slice(1);
   const seen = new Map<string, number>();
   const columns = Array.from({ length: width }, (_, i) => {

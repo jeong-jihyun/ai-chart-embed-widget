@@ -34,11 +34,11 @@ export default function Create() {
   const open = async (f?: File) => {
     if (!f) return;
     if (/\.(xlsx?|numbers|ods)$/i.test(f.name)) return toast("엑셀 파일은 열어서 표를 복사해 붙여넣어 주세요");
-    if (f.size > 3_000_000) return toast("3MB보다 작은 CSV 파일을 골라 주세요");
+    if (f.size > 3_000_000) return toast("3MB보다 작은 파일을 골라 주세요");
     const buf = await f.arrayBuffer();
     let t: string;
     try { t = new TextDecoder("utf-8", { fatal: true }).decode(buf); } catch { t = new TextDecoder("euc-kr").decode(buf); } // 엑셀 한글 CSV
-    load(t, f.name.replace(/\.[^.]+$/, "").slice(0, 80));
+    load(t, f.name.replace(/\.[^.]+$/, "").replace(/_/g, " ").slice(0, 80));
   };
   const setRole = (i: number, r: Role) => { if (a.error === null) setDraft({ roles: a.roles.map((x, j) => (j === i ? r : x)), type: null }); };
 
@@ -54,11 +54,11 @@ export default function Create() {
       <div className="two">
         <section className="stack-s">
           <h1>표 붙여넣기</h1>
-          <p className="lead">첫 줄은 열 이름으로 읽어요. 최대 5,000행까지 쓸 수 있어요.</p>
+          <p className="lead">엑셀 표, CSV, JSON, XML을 읽어요. 최대 5,000행까지 쓸 수 있어요.</p>
           <div className="tools">
             <button className="btn soft" onClick={paste}><Icon name="paste" />복사한 표 붙여넣기</button>
-            <button className="btn soft" onClick={() => file.current?.click()}><Icon name="file" />CSV 파일</button>
-            <input ref={file} type="file" accept=".csv,.tsv,.txt,text/csv" hidden onChange={(e) => { open(e.target.files?.[0]); e.target.value = ""; }} />
+            <button className="btn soft" onClick={() => file.current?.click()}><Icon name="file" />파일 열기</button>
+            <input ref={file} type="file" accept=".csv,.tsv,.txt,.json,.ndjson,.xml,text/csv,application/json,text/xml,application/xml" hidden onChange={(e) => { open(e.target.files?.[0]); e.target.value = ""; }} />
           </div>
           <div className={drag ? "drop on" : "drop"} onDragOver={(e) => { e.preventDefault(); setDrag(true); }} onDragLeave={() => setDrag(false)} onDrop={(e) => { e.preventDefault(); setDrag(false); open(e.dataTransfer.files[0]); }}>
             <textarea ref={area} aria-label="표 데이터" value={draft.text} spellCheck={false} wrap="off"

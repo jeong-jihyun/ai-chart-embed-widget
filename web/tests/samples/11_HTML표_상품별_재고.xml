@@ -1,0 +1,11 @@
+<table>
+  <thead>
+    <tr><th>상품</th><th>입고</th><th>재고</th></tr>
+  </thead>
+  <tbody>
+    <tr><td>머그컵</td><td>1,200</td><td>340</td></tr>
+    <tr><td>텀블러</td><td>860</td><td>125</td></tr>
+    <tr><td>에코백</td><td>540</td><td>410</td></tr>
+    <tr><td>노트</td><td>2,300</td><td>980</td></tr>
+  </tbody>
+</table>
