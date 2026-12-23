@@ -3,7 +3,7 @@ import { donutSlices, fmtFull, fmtShort, type ChartModel, type ChartType } from 
 
 const W = 800, PAD = 32, SCALE = 2;
 const FONT = '"Pretendard Variable", Pretendard, "Segoe UI", "Malgun Gothic", "Apple SD Gothic Neo", sans-serif';
-const SVG_PROPS = ["fill", "stroke", "stroke-width", "stroke-dasharray", "stroke-linecap", "stroke-linejoin", "font-size", "font-weight", "opacity", "text-anchor"];
+const SVG_PROPS = ["fill", "stroke", "stroke-width", "stroke-dasharray", "stroke-linecap", "stroke-linejoin", "fill-opacity", "font-size", "font-weight", "opacity", "text-anchor"];
 
 type Opt = { stage: HTMLElement; model: ChartModel; type: ChartType; title: string; note: string; fold: boolean; numbers: "short" | "full" };
 
@@ -58,7 +58,7 @@ export async function chartToPng(o: Opt): Promise<Blob> {
   const pic = svg ? await svgImage(svg) : null;
   const slices = o.type === "donut" ? donutSlices(o.model, o.fold) : [];
   const rows = o.type === "table" ? Math.min(30, o.model.labels.length) : 0;
-  const legend = o.type !== "donut" && o.type !== "table" && o.model.series.length > 1;
+  const legend = ["bar", "line", "stack", "stack100", "area", "stackarea", "radar"].includes(o.type) && o.model.series.length > 1;
 
   // 범례 줄 나누기
   probe.font = `400 15px ${FONT}`;
@@ -93,15 +93,15 @@ export async function chartToPng(o: Opt): Promise<Blob> {
       text(`${((s.value / total) * 100).toFixed(1)}%`, W - PAD, y, "600 16px", ink, "right");
     });
   } else if (o.type === "table") {
-    const n = o.model.series.length, first = n > 3 ? 160 : 240, cw = (W - PAD * 2 - first) / n;
+    const cols = o.model.wide.slice(0, 8), n = cols.length, first = n > 3 ? 160 : 240, cw = (W - PAD * 2 - first) / n;
     c.fillStyle = "#F6F8FB"; c.fillRect(PAD, y0, W - PAD * 2, 34);
     text(fit(o.model.xName, first - 20, "400 15px"), PAD + 10, y0 + 17, "400 15px", muted);
-    o.model.series.forEach((s, j) => text(fit(s.name, cw - 16, "400 15px"), PAD + first + cw * (j + 1) - 10, y0 + 17, "400 15px", muted, "right"));
+    cols.forEach((s, j) => text(fit(s.name, cw - 16, "400 15px"), PAD + first + cw * (j + 1) - 10, y0 + 17, "400 15px", muted, "right"));
     for (let r = 0; r < rows; r++) {
       const y = y0 + 34 * (r + 1);
       c.fillStyle = line; c.fillRect(PAD, y, W - PAD * 2, 1);
       text(fit(o.model.labels[r], first - 20, "400 16px"), PAD + 10, y + 17, "400 16px", ink);
-      o.model.series.forEach((s, j) => text(fit(s.values[r] === null ? "값 없음" : fmtFull(s.values[r]!), cw - 16, "400 16px"), PAD + first + cw * (j + 1) - 10, y + 17, "400 16px", s.values[r] === null ? muted : ink, "right"));
+      cols.forEach((s, j) => text(fit(s.values[r] === null ? "값 없음" : fmtFull(s.values[r]!), cw - 16, "400 16px"), PAD + first + cw * (j + 1) - 10, y + 17, "400 16px", s.values[r] === null ? muted : ink, "right"));
     }
     if (o.model.labels.length > rows) text(`위에서부터 ${rows}행까지 담았어요 (전체 ${o.model.labels.length.toLocaleString("ko-KR")}행)`, PAD + 10, y0 + 34 * (rows + 1) + 16, "400 14px", muted);
   } else if (pic) c.drawImage(pic.img, PAD, y0, pic.w, pic.h);

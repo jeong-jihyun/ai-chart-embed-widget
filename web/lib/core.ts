@@ -3,7 +3,8 @@
 
 export type ColType = "date" | "number" | "category";
 export type Role = ColType | "skip";
-export type ChartType = "bar" | "line" | "donut" | "table";
+export const CHART_TYPES = ["bar", "stack", "stack100", "line", "area", "stackarea", "donut", "treemap", "scatter", "hist", "heatmap", "radar", "table"] as const;
+export type ChartType = (typeof CHART_TYPES)[number];
 
 export type ParsedTable = {
   columns: string[];
@@ -25,6 +26,7 @@ export type ColumnInfo = {
 export const MAX_ROWS = 5000;
 export const MAX_SERIES = 6;
 export const MAX_SLICES = 7;
+export const MAX_WIDE = 24; // 히트맵·표에서 쓰는 열 수
 
 const MISSING = new Set(["", "-", "–", "—", "n/a", "na", "null", "nan", "없음", "#n/a", "#div/0!", "#ref!", "#value!"]);
 export const isMissing = (v: string | undefined) => MISSING.has((v ?? "").trim().toLowerCase());
@@ -137,7 +139,7 @@ const unescape = (s: string) => s.replace(/&(#x[0-9a-f]+|#\d+|\w+);/gi, (all, e:
 });
 const TEXT = "값";
 
-function parseXml(text: string): Obj | null {
+export function parseXml(text: string): Obj | null {
   type Node = { name: string; obj: Obj; text: string };
   const root: Node = { name: "", obj: {}, text: "" }, stack = [root];
   const add = (o: Obj, k: string, v: unknown) => { if (k in o) { if (Array.isArray(o[k])) (o[k] as unknown[]).push(v); else o[k] = [o[k], v]; } else o[k] = v; };
@@ -276,7 +278,7 @@ export function detectColumnTypes(table: ParsedTable): ColumnInfo[] {
 
 /* ---------- 차트에 그릴 모양으로 정리 ---------- */
 
-export type PrepareOptions = { roles: Role[]; dropTotal: boolean; mergeDuplicates: boolean };
+export type PrepareOptions = { roles: Role[]; dropTotal: boolean; mergeDuplicates: boolean; split?: boolean };
 export type Series = { name: string; values: (number | null)[] };
 export type ChartModel = {
   xName: string;
@@ -289,6 +291,9 @@ export type ChartModel = {
   sorted: boolean; // 날짜 순서로 다시 놓았는지
   missingCells: number;
   scaleGap: boolean; // 열끼리 숫자 크기가 20배 넘게 차이
+  wide: Series[]; // 히트맵·표용 전체 열 (최대 24개)
+  splitBy: string | null; // 이 열의 값마다 나눠 그릴 수 있음
+  split: boolean; // 실제로 나눠 그렸는지
 };
 
 const TOTAL = /^(합계|총계|소계|총합|총합계|전체|계|total|grand total|sum)$/i;
@@ -297,11 +302,12 @@ export function prepareChart(table: ParsedTable, opt: PrepareOptions): ChartMode
   const idx = (t: Role) => opt.roles.map((r, i) => (r === t ? i : -1)).filter((i) => i >= 0);
   const nums = idx("number");
   if (!nums.length) return null;
-  const dateCol = idx("date")[0], catCol = idx("category")[0];
-  const x = dateCol ?? catCol;
-  const xType: ChartModel["xType"] = dateCol !== undefined ? "date" : catCol !== undefined ? "category" : "row";
+  const cats = idx("category"), dateCol = idx("date")[0];
+  const x = dateCol ?? cats[0];
+  const xType: ChartModel["xType"] = dateCol !== undefined ? "date" : x !== undefined ? "category" : "row";
   let rows = table.rows.map((r, i) => ({
     label: x === undefined ? `${i + 1}행` : r[x] || "(이름 없음)",
+    raw: r,
     values: nums.map((c) => parseNumber(r[c])),
   }));
   const totals = x === undefined ? [] : rows.filter((r) => TOTAL.test(r.label.replace(/\s/g, "")) || TOTAL.test(r.label));
@@ -310,26 +316,41 @@ export function prepareChart(table: ParsedTable, opt: PrepareOptions): ChartMode
   const count = new Map<string, number>();
   rows.forEach((r) => count.set(r.label, (count.get(r.label) ?? 0) + 1));
   const duplicateLabels = x === undefined ? 0 : [...count.values()].filter((n) => n > 1).length;
-  if (opt.mergeDuplicates && duplicateLabels) {
+
+  // 같은 이름이 되풀이되고 항목 열이 하나 더 있으면 그 열의 값마다 나눠 그릴 수 있다 (날짜·지역·주문 → 지역별 주문)
+  const keyCol = dateCol !== undefined ? cats[0] : cats[1];
+  const keys = keyCol === undefined || !duplicateLabels ? [] : [...new Set(rows.map((r) => r.raw[keyCol] || "(이름 없음)"))];
+  const splitBy = keys.length >= 2 && keys.length <= MAX_WIDE ? table.columns[keyCol] : null;
+  const split = !!splitBy && !!opt.split;
+  const plus = (a: number | null, b: number | null) => (a === null ? b : b === null ? a : a + b);
+  let names = nums.map((c) => table.columns[c]);
+  if (split) {
+    names = keys;
     const m = new Map<string, (number | null)[]>();
     rows.forEach((r) => {
-      const p = m.get(r.label);
-      m.set(r.label, p ? p.map((v, i) => (v === null ? r.values[i] : r.values[i] === null ? v : v + r.values[i]!)) : [...r.values]);
+      if (!m.has(r.label)) m.set(r.label, keys.map(() => null));
+      const v = m.get(r.label)!, k = keys.indexOf(r.raw[keyCol] || "(이름 없음)");
+      v[k] = plus(v[k], r.values[0]);
     });
-    rows = [...m].map(([label, values]) => ({ label, values: values.map((v) => (v === null ? null : Number(v.toPrecision(15)))) }));
+    rows = [...m].map(([label, values]) => ({ label, raw: [], values }));
+  } else if (opt.mergeDuplicates && duplicateLabels) {
+    const m = new Map<string, (number | null)[]>();
+    rows.forEach((r) => { const p = m.get(r.label); m.set(r.label, p ? p.map((v, i) => plus(v, r.values[i])) : [...r.values]); });
+    rows = [...m].map(([label, values]) => ({ label, raw: [], values }));
   }
+  rows.forEach((r) => { r.values = r.values.map((v) => (v === null ? null : Number(v.toPrecision(15)))); });
 
   let sorted = false;
   if (xType === "date") {
-    const keys = rows.map((r) => (isYear(r.label) ? { key: +r.label * 10000, full: true } : parseDate(r.label)));
-    if (keys.every((k) => k?.full) && keys.some((k, i) => i > 0 && k!.key < keys[i - 1]!.key)) {
-      rows = rows.map((r, i) => ({ r, k: keys[i]!.key })).sort((a, b) => a.k - b.k).map((o) => o.r);
+    const ks = rows.map((r) => (isYear(r.label) ? { key: +r.label * 10000, full: true } : parseDate(r.label)));
+    if (ks.every((k) => k?.full) && ks.some((k, i) => i > 0 && k!.key < ks[i - 1]!.key)) {
+      rows = rows.map((r, i) => ({ r, k: ks[i]!.key })).sort((p, q) => p.k - q.k).map((o) => o.r);
       sorted = true;
     }
   }
-  const all: Series[] = nums.map((c, i) => ({ name: table.columns[c], values: rows.map((r) => r.values[i]) }));
+  const all: Series[] = names.map((name, i) => ({ name, values: rows.map((r) => r.values[i]) }));
   const series = all.slice(0, MAX_SERIES);
-  const peaks = series.map((s) => Math.max(0, ...s.values.map((v) => Math.abs(v ?? 0)))).filter((p) => p > 0);
+  const peaks = series.map((s) => s.values.reduce<number>((n, v) => Math.max(n, Math.abs(v ?? 0)), 0)).filter((p) => p > 0);
   return {
     xName: x === undefined ? "행" : table.columns[x],
     xType, labels: rows.map((r) => r.label), series,
@@ -337,13 +358,19 @@ export function prepareChart(table: ParsedTable, opt: PrepareOptions): ChartMode
     totalRows: totals.map((t) => t.label), duplicateLabels, sorted,
     missingCells: series.reduce((n, s) => n + s.values.filter((v) => v === null).length, 0),
     scaleGap: peaks.length > 1 && Math.max(...peaks) / Math.min(...peaks) > 20,
+    wide: all.slice(0, MAX_WIDE), splitBy, split,
   };
 }
 
 /* ---------- 차트 추천과 이유 (FR-003) ---------- */
 
 export type Suggestion = { type: ChartType; rank: number; status: "recommended" | "possible" | "avoid"; reason: string };
-export const CHART_NAME: Record<ChartType, string> = { bar: "막대 차트", line: "선 차트", donut: "도넛 차트", table: "표" };
+export const CHART_NAME: Record<ChartType, string> = {
+  bar: "막대 차트", stack: "누적 막대", stack100: "100% 막대", line: "선 차트", area: "영역 차트", stackarea: "누적 영역", donut: "도넛 차트",
+  treemap: "트리맵", scatter: "산점도", hist: "히스토그램", heatmap: "히트맵", radar: "방사형", table: "표",
+};
+/** 산점도·히스토그램은 합치거나 나누기 전의 행을 그대로 쓴다 */
+export const usesRaw = (t: ChartType) => t === "scatter" || t === "hist";
 
 /** 도넛에 맞지 않는 이유. 맞으면 null */
 export function donutProblem(m: ChartModel): string | null {
@@ -357,33 +384,130 @@ export function donutProblem(m: ChartModel): string | null {
   return null;
 }
 
-export function rankChartTypes(m: ChartModel): Suggestion[] {
+const pairs = (m: ChartModel) => (m.series.length < 2 ? 0 : m.series[0].values.filter((v, i) => v !== null && m.series[1].values[i] !== null).length);
+
+/** 이 차트에 맞지 않는 이유. hard 면 아예 그릴 수 없다 */
+export function fitProblem(m: ChartModel, type: ChartType, raw: ChartModel = m): { hard: boolean; reason: string } | null {
+  const soft = (reason: string) => ({ hard: false, reason }), hard = (reason: string) => ({ hard: true, reason });
   const n = m.series.length, k = m.labels.length;
-  const donut = donutProblem(m);
-  const list: [ChartType, Suggestion["status"], string][] = [];
-  if (m.xType === "date") {
-    if (n + m.hiddenSeries.length > 4) {
-      list.push(["bar", "recommended", `숫자 열이 ${n + m.hiddenSeries.length}개라 선이 겹쳐요. 막대로 나눠 보는 편이 나아요`]);
-      list.push(["line", "possible", "흐름은 보이지만 선이 많아 서로 겹쳐 보여요"]);
-    } else {
-      list.push(["line", "recommended", `날짜가 이어지고 숫자 열이 ${n}개라 변화가 잘 보여요`]);
-      list.push(["bar", "possible", k > 24 ? "시점이 많아 막대가 가늘어져요" : "시점마다 크기를 비교할 때 좋아요"]);
+  const negative = m.series.some((s) => s.values.some((v) => v !== null && v < 0));
+  switch (type) {
+    case "bar": case "table": return null;
+    case "line": return m.xType === "date" ? null : soft(m.xType === "row" ? "날짜 열이 없어 흐름으로 읽으면 오해할 수 있어요" : "항목 사이에 이어지는 순서가 없어요");
+    case "donut": { const why = donutProblem(m); return why ? soft(why) : null; }
+    case "stack": case "stack100":
+      if (n < 2) return hard("쌓을 숫자 열이 2개 이상 있어야 해요");
+      if (negative) return hard("음수는 쌓아서 나타낼 수 없어요");
+      if (m.scaleGap) return soft("숫자 크기가 많이 다른 열이라 더해도 뜻이 없을 수 있어요");
+      return m.missingCells ? soft("빈 칸이 있어 합계가 실제보다 작아 보여요") : null;
+    case "area":
+      if (negative) return hard("음수가 있으면 영역으로 나타내기 어려워요");
+      if (m.xType !== "date") return soft("시간 흐름이 있을 때 쓰는 차트예요");
+      return n > 2 ? soft("열이 3개 이상이면 뒤쪽 영역이 가려져요") : null;
+    case "stackarea":
+      if (n < 2) return hard("쌓을 숫자 열이 2개 이상 있어야 해요");
+      if (negative) return hard("음수는 쌓아서 나타낼 수 없어요");
+      if (m.xType !== "date") return soft("시간 흐름이 있을 때 쓰는 차트예요");
+      if (m.scaleGap) return soft("숫자 크기가 많이 다른 열이라 더해도 뜻이 없을 수 있어요");
+      return m.missingCells ? soft("빈 칸이 있어 합계가 실제보다 작아 보여요") : null;
+    case "treemap": {
+      if (!m.series[0].values.some((v) => (v ?? 0) > 0)) return hard("0보다 큰 숫자가 있어야 해요");
+      if (negative) return hard("음수는 넓이로 나타낼 수 없어요");
+      if (m.xType === "date") return soft("시간 흐름은 넓이로 읽기 어려워요");
+      if (n > 1) return soft("숫자 열이 하나일 때만 비율로 볼 수 있어요");
+      return k > 30 ? soft("항목이 30개를 넘어 작은 것은 '기타'로 묶여요") : k < 4 ? soft("항목이 적으면 막대가 더 정확해요") : null;
     }
-  } else if (k > 30) {
-    list.push(["table", "recommended", `항목이 ${k.toLocaleString("ko-KR")}개라 표로 찾아보는 편이 정확해요`]);
-    list.push(["bar", "possible", "항목이 많아 차트가 아주 길어져요"]);
-    list.push(["line", "avoid", "항목 사이에 이어지는 순서가 없어요"]);
-  } else {
-    list.push(["bar", "recommended", n === 1 ? `항목 ${k}개의 크기를 바로 비교할 수 있어요` : `항목마다 숫자 ${n}개를 나란히 비교할 수 있어요`]);
-    if (!donut) list.push(["donut", "possible", `항목이 ${k}개라 전체에서 차지하는 비율도 볼 수 있어요`]);
-    list.push(["line", "avoid", m.xType === "row" ? "날짜 열이 없어 흐름으로 읽으면 오해할 수 있어요" : "항목 사이에 이어지는 순서가 없어요"]);
+    case "scatter": {
+      const p = pairs(raw);
+      if (raw.series.length < 2) return hard("숫자 열이 2개 이상 있어야 해요");
+      if (p < 2) return hard("두 숫자가 모두 있는 행이 2개 이상 있어야 해요");
+      return p < 8 ? soft(`점이 ${p}개뿐이라 관계를 말하기 어려워요`) : null;
+    }
+    case "hist": {
+      const c = raw.series[0].values.filter((v) => v !== null).length;
+      return c < 5 ? hard("숫자가 5개 이상 있어야 해요") : c < 20 ? soft(`숫자가 ${c}개뿐이라 퍼진 모양을 말하기 어려워요`) : null;
+    }
+    case "heatmap":
+      if (m.wide.length < 2) return hard("숫자 열이 2개 이상 있어야 해요");
+      if (k > 60) return hard("행이 60개를 넘으면 칸이 너무 많아요");
+      return !m.split && m.scaleGap ? soft("숫자 크기가 많이 다른 열이라 색으로 비교하기 어려워요") : k * m.wide.length < 9 ? soft("칸이 적으면 표나 막대가 더 정확해요") : null;
+    case "radar":
+      if (negative) return hard("음수는 방사형으로 나타낼 수 없어요");
+      if (k < 3) return hard("항목이 3개 이상 있어야 해요");
+      if (k > 10) return hard("항목이 10개를 넘으면 읽을 수 없어요");
+      if (m.xType === "date") return soft("시간 흐름은 선으로 보는 편이 나아요");
+      if (m.scaleGap) return soft("숫자 크기가 많이 다른 열이라 한 축에 놓기 어려워요");
+      return n > 3 ? soft("열이 4개 이상이면 서로 겹쳐 읽기 어려워요") : null;
   }
-  if (!list.some((l) => l[0] === "table")) list.push(["table", "possible", "정확한 숫자를 그대로 보여 줘요"]);
-  if (!list.some((l) => l[0] === "donut")) list.push(["donut", "avoid", donut ?? "항목이 많아 조각을 구별하기 어려워요"]);
+}
+
+export function rankChartTypes(m: ChartModel, raw: ChartModel = m): Suggestion[] {
+  const n = m.series.length, k = m.labels.length, columns = n + m.hiddenSeries.length;
+  const why: Partial<Record<ChartType, string>> = {
+    bar: m.xType === "date" ? (k > 24 ? "시점이 많아 막대가 가늘어져요" : "시점마다 크기를 비교할 때 좋아요") : n === 1 ? `항목 ${k}개의 크기를 바로 비교할 수 있어요` : `항목마다 숫자 ${n}개를 나란히 비교할 수 있어요`,
+    line: n > 4 ? "흐름은 보이지만 선이 많아 서로 겹쳐 보여요" : `날짜가 이어지고 숫자 열이 ${n}개라 변화가 잘 보여요`,
+    stack: "합계와 그 안의 구성을 함께 볼 수 있어요", stack100: "크기는 빼고 구성 비율만 비교할 때 좋아요",
+    area: "양이 늘고 주는 모습을 면으로 강조해요", stackarea: "전체 흐름과 그 안의 구성을 함께 볼 수 있어요",
+    donut: `항목이 ${k}개라 전체에서 차지하는 비율도 볼 수 있어요`, treemap: `항목 ${k}개의 비율을 넓이로 한눈에 볼 수 있어요`,
+    scatter: raw.series.length > 1 ? `${raw.series[0].name}와 ${raw.series[1].name}의 관계를 점으로 볼 수 있어요`.replace(/^(.+?)와 /, (_, a: string) => `${a}${hasBatchim(a) ? "과" : "와"} `) : "",
+    hist: `${raw.series[0].name} 값이 어디에 몰려 있는지 볼 수 있어요`,
+    heatmap: "칸마다 색 진하기로 높고 낮은 곳을 찾을 수 있어요", radar: `항목 ${k}개의 균형을 한 모양으로 볼 수 있어요`,
+    table: "정확한 숫자를 그대로 보여 줘요",
+  };
+  let best: ChartType = "bar";
+  if (m.split && m.wide.length > MAX_SERIES && !fitProblem(m, "heatmap", raw)) { best = "heatmap"; why.heatmap = `'${m.splitBy}'이 ${m.wide.length}가지라 색으로 보는 편이 한눈에 들어와요`.replace(/'이 /, hasBatchim(m.splitBy!) ? "'이 " : "'가 "); }
+  else if (m.xType === "date") {
+    best = columns > 4 ? "bar" : "line";
+    if (best === "bar") why.bar = `숫자 열이 ${columns}개라 선이 겹쳐요. 막대로 나눠 보는 편이 나아요`;
+  } else if (m.xType === "row" && !fitProblem(m, "scatter", raw)) best = "scatter";
+  else if (m.xType === "row" && !fitProblem(m, "hist", raw)) best = "hist";
+  else if (k > 30) { best = "table"; why.table = `항목이 ${k.toLocaleString("ko-KR")}개라 표로 찾아보는 편이 정확해요`; why.bar = "항목이 많아 차트가 아주 길어져요"; }
   const order = { recommended: 0, possible: 1, avoid: 2 };
-  return list
-    .sort((a, b) => order[a[1]] - order[b[1]])
-    .map(([type, status, reason], i) => ({ type, status, reason, rank: i + 1 }));
+  return CHART_TYPES
+    .map((type) => {
+      const p = type === best ? null : fitProblem(m, type, raw);
+      return { type, status: type === best ? "recommended" as const : p ? "avoid" as const : "possible" as const, reason: p?.reason ?? why[type]! };
+    })
+    .sort((a, b) => order[a.status] - order[b.status])
+    .map((s, i) => ({ ...s, rank: i + 1 }));
+}
+
+/* ---------- 새 차트 계산: 히스토그램 구간, 트리맵 배치 ---------- */
+
+export function histBins(values: (number | null)[]): { from: number; to: number; count: number }[] {
+  const v = values.filter((x): x is number => x !== null);
+  if (!v.length) return [];
+  const min = v.reduce((a, b) => Math.min(a, b)), max = v.reduce((a, b) => Math.max(a, b));
+  if (min === max) return [{ from: min, to: max, count: v.length }];
+  const raw = (max - min) / Math.min(14, Math.max(5, Math.ceil(Math.log2(v.length) + 1)));
+  const p = 10 ** Math.floor(Math.log10(raw)), f = raw / p, step = (f <= 1 ? 1 : f <= 2 ? 2 : f <= 2.5 ? 2.5 : f <= 5 ? 5 : 10) * p;
+  const clean = (x: number) => Number(x.toPrecision(12));
+  const lo = Math.floor(min / step + 1e-9), n = Math.max(1, Math.floor(max / step + 1e-9) - lo + 1);
+  const bins = Array.from({ length: n }, (_, i) => ({ from: clean((lo + i) * step), to: clean((lo + i + 1) * step), count: 0 }));
+  for (const x of v) bins[Math.min(n - 1, Math.max(0, Math.floor(x / step + 1e-9) - lo))].count++;
+  return bins;
+}
+
+export type Tile = { label: string; value: number; folded: number; x: number; y: number; w: number; h: number };
+/** 넓이가 값에 비례하는 네모 배치 (squarified) */
+export function treemapTiles(m: ChartModel, W: number, H: number): Tile[] {
+  let items = m.labels.map((label, i) => ({ label, value: m.series[0].values[i] ?? 0, folded: 0 })).filter((s) => s.value > 0).sort((a, b) => b.value - a.value);
+  if (items.length > 30) { const rest = items.slice(29); items = [...items.slice(0, 29), { label: "기타", value: rest.reduce((a, b) => a + b.value, 0), folded: rest.length }]; }
+  const total = items.reduce((a, b) => a + b.value, 0), out: Tile[] = [];
+  let x = 0, y = 0, w = W, h = H, i = 0;
+  const area = (v: number) => (v / total) * W * H;
+  const worst = (row: number[], side: number) => { const s = row.reduce((a, b) => a + b, 0); return Math.max((side * side * Math.max(...row)) / (s * s), (s * s) / (side * side * Math.min(...row))); };
+  while (i < items.length) {
+    const side = Math.min(w, h), row = [area(items[i].value)];
+    let j = i + 1;
+    while (j < items.length && worst([...row, area(items[j].value)], side) <= worst(row, side)) row.push(area(items[j++].value));
+    const thick = row.reduce((a, b) => a + b, 0) / side;
+    let at = 0;
+    row.forEach((a, r) => { const len = a / thick; out.push(w >= h ? { ...items[i + r], x, y: y + at, w: thick, h: len } : { ...items[i + r], x: x + at, y, w: len, h: thick }); at += len; });
+    if (w >= h) { x += thick; w -= thick; } else { y += thick; h -= thick; }
+    i = j;
+  }
+  return out;
 }
 
 /* ---------- 도넛 조각 묶기 ---------- */
@@ -440,7 +564,7 @@ export function customStart(m: ChartModel, type: ChartType, start: AxisStart): n
 
 /* ---------- 오해 경고와 고치기 (FR-006~008) ---------- */
 
-export type WarnCode = "TRUNCATED_AXIS" | "TOO_MANY_SLICES" | "DONUT_VALUES" | "LINE_CATEGORY";
+export type WarnCode = "TRUNCATED_AXIS" | "TOO_MANY_SLICES" | "DONUT_VALUES" | "LINE_CATEGORY" | "BAD_FIT";
 export type Look = { type: ChartType; axis: AxisStart; fold: boolean };
 export type Warning = { code: WarnCode; title: string; detail: string; fixLabel: string; fix: Partial<Look>; visualRatio?: number | null; actualRatio?: number };
 
@@ -465,7 +589,7 @@ export const checkPieSlices = (m: ChartModel, look: Look) => {
   return n > MAX_SLICES ? n : null;
 };
 
-export function findWarnings(m: ChartModel, look: Look): Warning[] {
+export function findWarnings(m: ChartModel, look: Look, raw: ChartModel = m): Warning[] {
   const out: Warning[] = [];
   const axis = checkTruncatedAxis(m, look);
   if (axis) {
@@ -487,6 +611,10 @@ export function findWarnings(m: ChartModel, look: Look): Warning[] {
   }
   if (look.type === "line" && m.xType !== "date")
     out.push({ code: "LINE_CATEGORY", title: "이어지지 않는 항목을 선으로 이었어요", detail: "선은 시간처럼 순서가 있을 때 써요. 지금은 없는 흐름이 있는 것처럼 보여요.", fixLabel: "막대로 바꾸기", fix: { type: "bar", axis: "auto" } });
+  if (!["bar", "line", "donut", "table"].includes(look.type)) {
+    const p = fitProblem(m, look.type, raw), best = rankChartTypes(m, raw)[0].type;
+    if (p) out.push({ code: "BAD_FIT", title: `${CHART_NAME[look.type]}에 맞지 않는 표예요`, detail: `${p.reason}.`, fixLabel: `${josa(CHART_NAME[best], "으로로")} 바꾸기`, fix: { type: best, axis: "auto" } });
+  }
   return out;
 }
 

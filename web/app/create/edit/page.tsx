@@ -5,7 +5,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Chart, DataTable } from "@/components/Chart";
 import { Icon } from "@/components/Icon";
 import { Stepper } from "@/components/Shell";
-import { CHART_NAME, acceptTitle, customStart, draftTitleFromNumbers, findWarnings, fmtFull, parseNumber, seriesRange, summarize, type ChartType, type Look, type Warning } from "@/lib/core.ts";
+import { CHART_NAME, CHART_TYPES, acceptTitle, customStart, draftTitleFromNumbers, findWarnings, fitProblem, fmtFull, parseNumber, seriesRange, summarize, type ChartType, type Look, type Warning } from "@/lib/core.ts";
 import { chartToPng, download } from "@/lib/png";
 import { useStore, type Palette } from "@/lib/store";
 import { analyze, autoTitle } from "@/lib/useChart";
@@ -20,8 +20,8 @@ export default function Edit() {
   const [busy, setBusy] = useState<"" | "save" | "png">("");
   const [stage, setStage] = useState(false);
   const stageRef = useRef<HTMLDivElement>(null);
-  const a = useMemo(() => analyze(draft), [draft.text, draft.roles, draft.dropTotal, draft.mergeDuplicates]); // eslint-disable-line
-  const m = a.error === null ? a.model : null;
+  const a = useMemo(() => analyze(draft), [draft.text, draft.roles, draft.dropTotal, draft.mergeDuplicates, draft.split]); // eslint-disable-line
+  const m = a.error === null ? a.model : null, raw = a.error === null ? a.raw : undefined;
   const type: ChartType = draft.type ?? a.suggestions?.[0]?.type ?? "bar";
   const title = draft.title.trim() || (m ? autoTitle(m) : "");
 
@@ -50,10 +50,10 @@ export default function Edit() {
     );
   }
   const look: Look = { type, axis: draft.axis, fold: draft.fold };
-  const warns = findWarnings(m, look);
+  const warns = findWarnings(m, look, raw);
   const open = warns.filter((w) => !draft.dismissed[w.code]), kept = warns.filter((w) => draft.dismissed[w.code]);
   const fix = (w: Warning) => { const before = { type, axis: draft.axis, fold: draft.fold }; setDraft(w.fix); toast("고쳤어요", { label: "되돌리기", run: () => setDraft(before) }); };
-  const chart = <Chart model={m} type={type} title={title} numbers={settings.numbers} height={320} axis={draft.axis} fold={draft.fold} palette={draft.palette} />;
+  const chart = <Chart model={m} raw={raw} type={type} title={title} numbers={settings.numbers} height={320} axis={draft.axis} fold={draft.fold} palette={draft.palette} />;
   const done = () => {
     setBusy("save");
     if (save({ ...draft, title, type })) { toast("보관함에 저장했어요"); router.push("/library"); }
@@ -90,10 +90,11 @@ export default function Edit() {
                 <>
                   <div><span className="label" id="kind">차트 종류</span>
                     <div className="kinds" role="radiogroup" aria-labelledby="kind">
-                      {(["bar", "line", "donut", "table"] as ChartType[]).map((t) => (
-                        <button key={t} role="radio" aria-checked={t === type} onClick={() => setDraft({ type: t })}><Icon name={t} />{CHART_NAME[t].replace(" 차트", "")}</button>
+                      {CHART_TYPES.map((t) => (
+                        <button key={t} role="radio" aria-checked={t === type} className={fitProblem(m, t, raw) ? "unfit" : ""} onClick={() => setDraft({ type: t })}><Icon name={t} />{CHART_NAME[t].replace(" 차트", "")}</button>
                       ))}
                     </div>
+                    <p className="muted small" style={{ marginTop: 8 }}>흐린 차트는 이 표에 잘 맞지 않아요.</p>
                   </div>
                   <div><span className="label" id="pal">색</span>
                     <div className="kinds" role="radiogroup" aria-labelledby="pal">
@@ -113,7 +114,7 @@ export default function Edit() {
           <button className="btn wide" style={{ margin: 0 }} disabled={busy === "png"} onClick={() => { setBusy("png"); setStage(true); }}><Icon name="image" />{busy === "png" ? "이미지 만드는 중" : "PNG 이미지로 내려받기"}</button>
         </section>
       </div>
-      {stage && <div className="png-stage" ref={stageRef} data-theme="light" aria-hidden="true"><div style={{ width: type === "donut" ? 260 : 736 }}><Chart model={m} type={type} numbers={settings.numbers} height={380} axis={draft.axis} fold={draft.fold} palette={draft.palette} /></div></div>}
+      {stage && <div className="png-stage" ref={stageRef} data-theme="light" aria-hidden="true"><div style={{ width: type === "donut" ? 260 : 736 }}><Chart model={m} raw={raw} type={type} numbers={settings.numbers} height={380} axis={draft.axis} fold={draft.fold} palette={draft.palette} /></div></div>}
       <div className="cta-bar">
         <Link href="/create/recommend" className="btn"><Icon name="back" size={20} />추천</Link>
         <button className="btn primary" onClick={done}>보관함에 저장</button>
@@ -178,12 +179,12 @@ function TextTab({ facts, auto }: { facts: string[]; auto: string }) {
 
 function AxisTab({ type, look }: { type: ChartType; look: Look }) {
   const { draft, setDraft } = useStore();
-  const a = useMemo(() => analyze(draft), [draft.text, draft.roles, draft.dropTotal, draft.mergeDuplicates]); // eslint-disable-line
+  const a = useMemo(() => analyze(draft), [draft.text, draft.roles, draft.dropTotal, draft.mergeDuplicates, draft.split]); // eslint-disable-line
   const m = a.error === null ? a.model! : null;
   const [own, setOwn] = useState(typeof draft.axis === "number");
   const [val, setVal] = useState(typeof draft.axis === "number" ? fmtFull(draft.axis) : "");
   const r = m && seriesRange(m);
-  if (type !== "bar" && type !== "line") return <p className="muted">{type === "donut" ? "도넛 차트" : "표"}에는 세로축이 없어요.</p>;
+  if (type !== "bar" && type !== "line") return <p className="muted">{CHART_NAME[type]}{type === "donut" || type === "table" || type === "treemap" || type === "heatmap" ? "에는 세로축이 없어요" : "의 축은 알아서 정해요"}.</p>;
   if (!r) return null;
   if (r.min < 0) return <p className="muted">음수가 있어서 늘 0을 기준으로 그려요.</p>;
   const n = parseNumber(val);

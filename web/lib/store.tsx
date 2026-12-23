@@ -11,6 +11,7 @@ export type Draft = {
   roles: Role[] | null; // 사용자가 바꾼 열 종류 (없으면 자동 판별)
   dropTotal: boolean;
   mergeDuplicates: boolean;
+  split: boolean; // 항목 열이 하나 더 있을 때 그 값마다 나눠 그릴지
   type: ChartType | null; // 사용자가 고른 차트 (없으면 추천 1순위)
   note: string; // 차트 아래 설명·출처
   palette: Palette;
@@ -21,7 +22,8 @@ export type Draft = {
 export type SavedChart = Draft & { id: string; type: ChartType; updatedAt: number };
 export type Settings = { theme: "system" | "light" | "dark"; numbers: "short" | "full" };
 
-export const EMPTY: Draft = { id: null, text: "", title: "", roles: null, dropTotal: true, mergeDuplicates: true, type: null, note: "", palette: "blue", axis: "auto", fold: false, dismissed: {} };
+export const EMPTY: Draft = { id: null, text: "", title: "", roles: null, dropTotal: true, mergeDuplicates: true, split: true, type: null, note: "", palette: "blue", axis: "auto", fold: false, dismissed: {} };
+const OLD: Partial<Draft> = { split: false }; // 이 칸이 생기기 전에 저장한 차트는 모양을 바꾸지 않는다
 const DEFAULTS: Settings = { theme: "system", numbers: "short" };
 
 type Store = {
@@ -54,8 +56,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
   useEffect(() => {
-    setD({ ...EMPTY, ...read("glance.draft", EMPTY) });
-    setC(read<SavedChart[]>("glance.charts", []).map((c) => ({ ...EMPTY, ...c }))); // 예전에 저장한 차트에는 없던 칸을 채운다
+    setD({ ...EMPTY, ...OLD, ...read("glance.draft", EMPTY) });
+    setC(read<SavedChart[]>("glance.charts", []).map((c) => ({ ...EMPTY, ...OLD, ...c }))); // 예전에 저장한 차트에는 없던 칸을 채운다
     setS({ ...DEFAULTS, ...read("glance.settings", DEFAULTS) });
     setReady(true);
   }, []);

@@ -20,12 +20,12 @@ export function ChartCard({ chart, removable = false }: { chart: SavedChart; rem
   const router = useRouter();
   const a = useMemo(() => analyze(chart), [chart]);
   const model = a.error === null ? a.model : null;
-  const warns = model ? findWarnings(model, chart).filter((w) => !chart.dismissed[w.code]) : [];
+  const warns = model ? findWarnings(model, chart, a.error === null ? a.raw : undefined).filter((w) => !chart.dismissed[w.code]) : [];
   const { updatedAt: _u, ...draft } = chart;
   return (
     <article className="card chart-card">
       <button className="open" onClick={() => { setDraft(draft); router.push("/create/edit"); }} aria-label={`${chart.title} 열기`}>
-        <div className="thumb">{model && <Chart model={model} type={chart.type} title={chart.title} height={110} mini axis={chart.axis} fold={chart.fold} palette={chart.palette} />}</div>
+        <div className="thumb">{model && <Chart model={model} raw={a.error === null ? a.raw : undefined} type={chart.type} title={chart.title} height={110} mini axis={chart.axis} fold={chart.fold} palette={chart.palette} />}</div>
         {warns.length > 0 && <span className="badge"><Icon name="warn" size={15} />확인 {warns.length}</span>}
         <span className="chart-meta"><b>{chart.title}</b><small>{CHART_NAME[chart.type]} · {ago(chart.updatedAt)}</small></span>
       </button>

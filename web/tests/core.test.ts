@@ -66,7 +66,7 @@ test("추천: 범주+숫자 → 막대, 7개 이하면 도넛 후보", () => {
   assert.equal(f(8).find((s) => s.type === "donut")!.status, "avoid");
   assert.equal(f(31)[0].type, "table");
   for (const s of f(8)) assert.ok(s.reason.length > 5);
-  assert.equal(new Set(f(31).map((s) => s.type)).size, 4);
+  assert.equal(new Set(f(31).map((s) => s.type)).size, 13);
 });
 test("도넛 부적합: 음수·0·빈 칸", () => {
   assert.match(donutProblem(M("a,b\n가,-1\n나,2"))!, /음수/);
@@ -186,4 +186,48 @@ test("XML 테스트 데이터 3개", () => {
   assert.equal(rankChartTypes(a)[0].type, "line"); assert.deepEqual(a.series.map((s) => s.name), ["초미세먼지", "미세먼지"]); assert.equal(a.labels.length, 6);
   assert.equal(b.labels[3], "운영 & 지원"); assert.deepEqual(b.series[0].values, [42, 31, 14, 19, 8]);
   assert.deepEqual(c.labels, ["머그컵", "텀블러", "에코백", "노트"]); assert.equal(c.series[0].values[0], 1200);
+});
+
+import { fitProblem, histBins, treemapTiles, CHART_TYPES } from "../lib/core.ts";
+import { readXlsx } from "../lib/xlsx.ts";
+const sampleDir = new URL("./samples/", import.meta.url);
+const sampleFile = (n: string) => new URL(readdirSync(sampleDir).find((f) => f.startsWith(n))!, sampleDir);
+const build = (text: string, split = true) => {
+  const t = T(text), roles = detectColumnTypes(t).map((c) => c.type);
+  return { m: prepareChart(t, { roles, dropTotal: true, mergeDuplicates: true, split })!, raw: prepareChart(t, { roles, dropTotal: true, mergeDuplicates: false, split: false })! };
+};
+const sample = (n: string, split = true) => build(readFileSync(sampleFile(n), "utf8"), split);
+test("항목 열이 하나 더 있으면 나눠 그리기", () => {
+  const { m, raw } = sample("07");
+  assert.equal(m.splitBy, "지역"); assert.deepEqual(m.series.map((s) => s.name), ["서울", "부산"]);
+  assert.deepEqual(m.labels, ["2026-03-01", "2026-03-02", "2026-03-03", "2026-03-04"]);
+  assert.deepEqual(m.series.map((s) => s.values), [[35, 40, null, 51], [27, 22, 18, null]]);
+  assert.equal(raw.labels.length, 6);
+  assert.deepEqual(sample("07", false).m.series[0].values, [62, 62, 18, 51]);
+  const h = sample("17"); assert.equal(h.m.wide.length, 7); assert.equal(h.m.labels.length, 7); assert.equal(rankChartTypes(h.m, h.raw)[0].type, "heatmap");
+  assert.match(rankChartTypes(h.m, h.raw)[0].reason, /'시간'이 7가지/);
+});
+test("새 차트: 어울리는 표와 안 어울리는 표", () => {
+  const fit = (n: string, t: (typeof CHART_TYPES)[number]) => { const { m, raw } = sample(n); return fitProblem(m, t, raw); };
+  for (const [n, t] of [["12", "stack"], ["12", "stack100"], ["13", "stackarea"], ["14", "scatter"], ["15", "hist"], ["16", "treemap"], ["17", "heatmap"], ["18", "radar"], ["08", "area"]] as const) assert.equal(fit(n, t), null, n + t);
+  assert.equal(fit("06", "stack")!.hard, true); assert.equal(fit("03", "stack")!.hard, true); assert.equal(fit("03", "scatter")!.hard, true);
+  assert.equal(fit("07", "stack")!.hard, false); assert.equal(fit("13", "treemap")!.hard, false); assert.equal(fit("03", "hist")!.hard, false);
+  const { m, raw } = sample("08"); assert.equal(findWarnings(m, look({ type: "treemap" }), raw)[0].code, "BAD_FIT"); assert.equal(findWarnings(m, look({ type: "treemap" }), raw)[0].fix.type, "line");
+  for (const n of ["01", "06", "12", "14", "15", "17"]) { const s = sample(n); assert.equal(new Set(rankChartTypes(s.m, s.raw).map((x) => x.type)).size, 13); for (const x of rankChartTypes(s.m, s.raw)) assert.ok(x.reason, n + x.type); }
+});
+test("히스토그램 구간과 트리맵 넓이", () => {
+  const v = sample("15").raw.series[0].values, b = histBins(v);
+  assert.equal(b.reduce((a, x) => a + x.count, 0), 200); for (const x of b) assert.equal(x.count, x === b[b.length - 1] ? v.filter((y) => y! >= x.from).length : v.filter((y) => y! >= x.from && y! < x.to).length);
+  assert.equal(histBins([5, 5, 5])[0].count, 3); assert.deepEqual(histBins([]), []);
+  const { m } = sample("16"), t = treemapTiles(m, 300, 200), sum = t.reduce((a, x) => a + x.value, 0);
+  for (const x of t) { assert.ok(Math.abs((x.w * x.h) / 60000 - x.value / sum) < 1e-9); assert.ok(x.x > -1e-6 && x.y > -1e-6 && x.x + x.w < 300.001 && x.y + x.h < 200.001); }
+});
+test("엑셀 읽기", async () => {
+  const f = readFileSync(sampleFile("19")), s = await readXlsx(f.buffer.slice(f.byteOffset, f.byteOffset + f.byteLength) as ArrayBuffer);
+  assert.deepEqual(s.map((x) => [x.name, x.rows]), [["월별 실적", 6], ["지점별", 5], ["일별", 20]]);
+  assert.deepEqual(s[0].text.split("\n").slice(0, 2), ["월\t매출\t목표 달성률", "2026-01\t4120\t82%"]);
+  assert.equal(s[2].text.split("\n")[1], "2026-12-01\t100");
+  assert.deepEqual(detectColumnTypes(T(s[0].text)).map((c) => c.type), ["date", "number", "number"]);
+  await assert.rejects(readXlsx(new Uint8Array([0xd0, 0xcf, 0x11, 0xe0]).buffer), /옛 엑셀/);
+  await assert.rejects(readXlsx(new TextEncoder().encode("엑셀이 아닌 글").buffer as ArrayBuffer), /읽지 못했어요/);
 });

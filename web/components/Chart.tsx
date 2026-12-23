@@ -1,44 +1,13 @@
 "use client";
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
-import { customStart, donutSlices, fmtFull, fmtShort, summarize, type AxisStart, type ChartModel, type ChartType } from "@/lib/core.ts";
+import { MoreChart, type MoreType } from "./MoreCharts";
+import { barPath, clip, clipMid, color, textW, ticks } from "@/lib/draw.ts";
+import { customStart, donutSlices, fmtFull, fmtShort, summarize, usesRaw, type AxisStart, type ChartModel, type ChartType } from "@/lib/core.ts";
 
-const color = (i: number) => (i < 6 ? `var(--c${i + 1})` : "var(--c-rest)");
-const textW = (s: string, size = 13) => [...s].reduce((n, c) => n + (c.charCodeAt(0) > 0x2000 ? size * 0.96 : size * 0.58), 0);
-const clip = (s: string, w: number, size = 13) => {
-  if (textW(s, size) <= w) return s;
-  let out = "";
-  for (const c of s) { if (textW(out + c + "…", size) > w) break; out += c; }
-  return out + "…";
-};
-/** 앞부분이 같은 긴 이름도 구별되게 가운데를 줄인다 */
-const clipMid = (s: string, w: number) => {
-  if (textW(s) <= w) return s;
-  const c = [...s];
-  for (let keep = c.length - 1; keep > 2; keep--) {
-    const tail = Math.ceil(keep / 2), t = c.slice(0, keep - tail).join("").trimEnd() + "…" + c.slice(-tail).join("").trimStart();
-    if (textW(t) <= w) return t;
-  }
-  return clip(s, w);
-};
-function ticks(min: number, max: number, count = 4) {
-  if (min === max) max = min + 1;
-  const raw = (max - min) / count, p = 10 ** Math.floor(Math.log10(raw)), f = raw / p;
-  const step = (f <= 1 ? 1 : f <= 2 ? 2 : f <= 2.5 ? 2.5 : f <= 5 ? 5 : 10) * p;
-  const lo = Math.floor(min / step + 1e-9), hi = Math.ceil(max / step - 1e-9);
-  return Array.from({ length: hi - lo + 1 }, (_, i) => Number(((lo + i) * step).toPrecision(12)));
-}
-/** 기준선 쪽은 각지고 값 쪽만 둥근 막대 */
-function barPath(x: number, y: number, w: number, h: number, dir: "up" | "down" | "right" | "left") {
-  const r = Math.min(4, w / 2, h / 2);
-  if (dir === "up") return `M${x},${y + h}V${y + r}Q${x},${y} ${x + r},${y}H${x + w - r}Q${x + w},${y} ${x + w},${y + r}V${y + h}Z`;
-  if (dir === "down") return `M${x},${y}V${y + h - r}Q${x},${y + h} ${x + r},${y + h}H${x + w - r}Q${x + w},${y + h} ${x + w},${y + h - r}V${y}Z`;
-  if (dir === "right") return `M${x},${y}H${x + w - r}Q${x + w},${y} ${x + w},${y + r}V${y + h - r}Q${x + w},${y + h} ${x + w - r},${y + h}H${x}Z`;
-  return `M${x + w},${y}H${x + r}Q${x},${y} ${x},${y + r}V${y + h - r}Q${x},${y + h} ${x + r},${y + h}H${x + w}Z`;
-}
+type Props = { model: ChartModel; raw?: ChartModel; type: ChartType; title?: string; numbers?: "short" | "full"; height?: number; mini?: boolean; axis?: AxisStart; fold?: boolean; palette?: string };
 
-type Props = { model: ChartModel; type: ChartType; title?: string; numbers?: "short" | "full"; height?: number; mini?: boolean; axis?: AxisStart; fold?: boolean; palette?: string };
-
-export function Chart({ model, type, title, numbers = "short", height = 300, mini = false, axis = "auto", fold = false, palette = "blue" }: Props) {
+export function Chart({ model: base, raw, type, title, numbers = "short", height = 300, mini = false, axis = "auto", fold = false, palette = "blue" }: Props) {
+  const model = usesRaw(type) ? raw ?? base : base;
   const box = useRef<HTMLDivElement>(null);
   const [w, setW] = useState(0);
   useEffect(() => {
@@ -52,7 +21,7 @@ export function Chart({ model, type, title, numbers = "short", height = 300, min
   return (
     <div ref={box} data-palette={palette} className={mini ? "chart mini" : "chart"} style={{ minHeight: type === "table" || mini ? undefined : height }}>
       {type === "table" ? <DataTable model={model} limit={mini ? 3 : 100} />
-        : w > 0 && (type === "donut" ? <Donut {...{ model, w, fmt, label, mini, fold }} /> : <Plot {...{ model, type, w, h: height, fmt, label, mini, axis }} />)}
+        : w > 0 && (type === "donut" ? <Donut {...{ model, w, fmt, label, mini, fold }} /> : type === "bar" || type === "line" ? <Plot {...{ model, type, w, h: height, fmt, label, mini, axis }} /> : <MoreChart {...{ model, type: type as MoreType, w, h: height, fmt, label, mini }} />)}
     </div>
   );
 }
@@ -134,7 +103,7 @@ function Plot({ model, type, w, h, fmt, label, mini, axis }: Inner & { type: "ba
     const band = pw / n;
     const X = (i: number) => (type === "bar" ? left + band * (i + 0.5) : n === 1 ? left + pw / 2 : left + 8 + (i / (n - 1)) * (pw - 16));
     const slot = type === "bar" ? band : (pw - 16) / Math.max(1, n - 1);
-    const every = Math.max(1, Math.ceil((Math.min(longest, 90) + 10) / slot));
+    const every = Math.max(1, Math.ceil((Math.min(longest, 90) + 14) / slot));
     locate = (e) => { const x = e.clientX - e.currentTarget.getBoundingClientRect().left; return type === "bar" ? Math.floor((x - left) / band) : Math.round((x - left - 8) / slot); };
     if (at !== null) tip = { left: Math.min(w - 90, Math.max(90, X(at))), top };
     const inner = Math.min(band * 0.78, k * 24 + (k - 1) * 2), gap = inner / k > 5 ? 2 : 0, bw = Math.max(0.6, (inner - gap * (k - 1)) / k);
@@ -234,9 +203,9 @@ export function DataTable({ model, limit = 100 }: { model: ChartModel; limit?: n
   return (
     <div className="table-wrap" tabIndex={0} role="region" aria-label="데이터 표">
       <table>
-        <thead><tr><th scope="col">{model.xName}</th>{model.series.map((s) => <th key={s.name} scope="col" className="num">{s.name}</th>)}</tr></thead>
+        <thead><tr><th scope="col">{model.xName}</th>{model.wide.map((s) => <th key={s.name} scope="col" className="num">{s.name}</th>)}</tr></thead>
         <tbody>{model.labels.slice(0, show).map((l, i) => (
-          <tr key={i}><th scope="row">{l}</th>{model.series.map((s, j) => <td key={j} className="num">{s.values[i] === null ? <span className="muted">값 없음</span> : fmtFull(s.values[i]!)}</td>)}</tr>
+          <tr key={i}><th scope="row">{l}</th>{model.wide.map((s, j) => <td key={j} className="num">{s.values[i] === null ? <span className="muted">값 없음</span> : fmtFull(s.values[i]!)}</td>)}</tr>
         ))}</tbody>
       </table>
       {limit >= 20 && show < n && <button className="btn ghost wide" onClick={() => setAll(true)}>나머지 {(n - show).toLocaleString("ko-KR")}행 더 보기</button>}
