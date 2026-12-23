@@ -14,17 +14,21 @@ const P: Record<string, string> = {
   check: "M5 12.500l4.500 4.500L19 7.500",
   warn: "M12 4 21 19H3zM12 10v4M12 16.600v.1",
   info: "M12 3.500a8.500 8.500 0 1 1 0 17 8.500 8.500 0 0 1 0-17zM12 11v5M12 8v.1",
+  sun: "M12 8a4 4 0 1 1 0 8 4 4 0 0 1 0-8zM12 3v1.500M12 19.500V21M3 12h1.500M19.500 12H21M5.600 5.600l1.100 1.100M17.300 17.300l1.100 1.100M18.400 5.600l-1.100 1.100M6.700 17.300l-1.100 1.100",
+  hash: "M9.500 4 7.500 20M16.500 4l-2 16M4.500 9h15.500M4 15h15.500",
+  help: "M12 3.500a8.500 8.500 0 1 1 0 17 8.500 8.500 0 0 1 0-17zM9.700 9.800a2.300 2.300 0 1 1 3.600 1.900c-.8.6-1.300 1-1.300 2M12 16.300v.1",
   back: "M14.500 5.500 8 12l6.500 6.500",
   next: "M9.500 5.500 16 12l-6.500 6.500",
 };
 export function Icon({ name, size = 22 }: { name: string; size?: number }) {
-  return <svg className="icon" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={P[name]} /></svg>;
+  return <svg className="icon" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={P[name]} /></svg>;
 }
-export function Logo({ size = 38 }: { size?: number }) {
+export function Logo({ size = 26 }: { size?: number }) {
   return (
     <svg width={size} height={size} viewBox="0 0 64 64" aria-hidden="true">
-      <rect width="64" height="64" rx="18" fill="#263B5B" /><rect x="15" y="34" width="9" height="15" rx="3" fill="#fff" />
-      <rect x="28" y="25" width="9" height="24" rx="3" fill="#fff" /><rect x="41" y="15" width="9" height="34" rx="3" fill="#F4C7BA" />
+      <defs><linearGradient id="logo-g" x1="0" y1="0" x2="1" y2="1"><stop stopColor="#3AA0F3" /><stop offset="1" stopColor="#005FB8" /></linearGradient></defs>
+      <rect width="64" height="64" rx="13" fill="url(#logo-g)" /><rect x="14" y="35" width="10" height="15" rx="2.500" fill="#fff" fillOpacity=".78" />
+      <rect x="27" y="25" width="10" height="25" rx="2.500" fill="#fff" fillOpacity=".9" /><rect x="40" y="14" width="10" height="36" rx="2.500" fill="#fff" />
     </svg>
   );
 }

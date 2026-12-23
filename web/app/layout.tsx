@@ -10,7 +10,7 @@ export const metadata: Metadata = {
 };
 export const viewport: Viewport = {
   width: "device-width", initialScale: 1, viewportFit: "cover",
-  themeColor: [{ media: "(prefers-color-scheme: light)", color: "#F3F5F9" }, { media: "(prefers-color-scheme: dark)", color: "#121A28" }],
+  themeColor: [{ media: "(prefers-color-scheme: light)", color: "#EEF3F9" }, { media: "(prefers-color-scheme: dark)", color: "#1C1F25" }],
 };
 const THEME = `try{var t=(JSON.parse(localStorage.getItem("glance.settings")||"{}")).theme;document.documentElement.dataset.theme=t==="dark"||(t!=="light"&&matchMedia("(prefers-color-scheme: dark)").matches)?"dark":"light"}catch(e){}`;
 

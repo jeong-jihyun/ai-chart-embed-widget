@@ -23,7 +23,7 @@ export function Shell({ children }: { children: ReactNode }) {
   const brand = <Link href="/" className="brand"><Logo /><span><b>한눈</b><small>표를 차트로</small></span></Link>;
   return (
     <div className="shell">
-      <aside className="side">{brand}<nav aria-label="주 메뉴">{links}</nav></aside>
+      <aside className="side"><nav aria-label="주 메뉴">{links}</nav></aside>
       <header className="top">{brand}</header>
       <main className="content">{children}</main>
       <nav className="tabs" aria-label="주 메뉴">{links}</nav>
