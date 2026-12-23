@@ -8,6 +8,7 @@ import { useStore, type Settings } from "@/lib/store";
 const HELP = [
   ["표는 어떻게 넣나요?", "엑셀이나 구글 시트에서 제목 줄까지 함께 선택해 복사한 뒤, 만들기 화면에 붙여넣으세요. 엑셀(.xlsx), CSV, JSON, XML 파일도 열 수 있어요. JSON은 [{\"월\": \"1월\", \"매출\": 100}, …] 모양이 가장 잘 맞아요."],
   ["추천은 무엇을 보고 하나요?", "날짜·숫자·항목 열이 몇 개인지만 봐요. 내용의 뜻은 판단하지 않아서 이유와 다른 후보를 함께 보여 드려요."],
+  ["블로그에는 어떻게 붙이나요?", "차트를 게시하면 붙이는 코드와 링크가 나와요. HTML을 넣을 수 있는 곳에는 코드를, 나머지에는 링크나 PNG 이미지를 쓰세요. 차트를 고친 뒤에는 '다시 게시'를 눌러야 붙인 곳도 바뀌어요."],
   ["빈 칸은 어떻게 되나요?", "지우거나 0으로 바꾸지 않아요. 선은 그 자리에서 끊기고 표에는 '값 없음'으로 나와요."],
 ];
 
@@ -21,7 +22,7 @@ function Choice<K extends keyof Settings>({ icon, label, sub, k, items }: { icon
 }
 
 export default function SettingsPage() {
-  const { ready, charts, clearAll, toast, user, signOut, loading, loadError } = useStore();
+  const { ready, live, charts, clearAll, toast, user, signOut, loading, loadError } = useStore();
   const [ask, setAsk] = useState(false);
   const [busy, setBusy] = useState(false);
   return (
@@ -42,9 +43,9 @@ export default function SettingsPage() {
       </section>
       <section className="stack-s"><h2>내 데이터</h2>
         <div className="card setting wrap"><Icon name="library" />
-          <span><b>{user ? "내 계정에 저장돼요" : "이 브라우저에만 저장돼요"}</b><small>{user ? "나만 볼 수 있어요. 100개까지 저장돼요." : "표와 차트를 서버에 저장하지 않아요."} AI 제목을 누를 때만 계산한 문장 몇 줄을 보내요</small></span>
+          <span><b>{user ? "내 계정에 저장돼요" : "이 브라우저에만 저장돼요"}</b><small>{user ? "게시한 차트만 남에게 보여요. 100개까지 저장돼요." : "표와 차트를 서버에 저장하지 않아요."} AI 제목을 누를 때만 계산한 문장 몇 줄을 보내요</small></span>
           {!ask ? <button className="btn" disabled={!charts.length || loading || loadError} onClick={() => setAsk(true)}>모두 지우기 ({charts.length})</button>
-            : <div className="tools"><button className="btn danger" disabled={busy} onClick={async () => { setBusy(true); const ok = await clearAll(); setBusy(false); if (ok) setAsk(false); toast(ok ? "모두 지웠어요" : "지우지 못했어요. 다시 눌러 주세요"); }}>{charts.length}개 지우기</button><button className="btn" onClick={() => setAsk(false)}>취소</button></div>}
+            : <div className="tools"><button className="btn danger" disabled={busy} onClick={async () => { setBusy(true); const ok = await clearAll(); setBusy(false); if (ok) setAsk(false); toast(ok ? "모두 지웠어요" : "지우지 못했어요. 다시 눌러 주세요"); }}>{charts.length}개 지우기{live.length > 0 && ` (게시 중 ${live.length}개 포함)`}</button><button className="btn" onClick={() => setAsk(false)}>취소</button></div>}
         </div>
       </section>
       <section className="stack-s"><h2>도움말</h2>

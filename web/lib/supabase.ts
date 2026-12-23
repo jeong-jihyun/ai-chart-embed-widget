@@ -1,10 +1,11 @@
-// 공용 Supabase(다른 프로젝트와 함께 씀). 주소와 공개 키는 화면에 드러나도 되는 값이고, 내 것만 보이게 막는 일은 DB 규칙(RLS)이 한다.
+// 공용 Supabase(다른 프로젝트와 함께 씀)
 import { createClient } from "@supabase/supabase-js";
+import { SB_KEY, SB_URL } from "./config.ts";
+import type { EmbedData } from "./embed.ts";
 import type { Draft, SavedChart } from "./store.tsx";
 
 export const sb = createClient(
-  process.env.NEXT_PUBLIC_SUPABASE_URL || "https://vvnbwfkmjaxgwjfrrbvk.supabase.co",
-  process.env.NEXT_PUBLIC_SUPABASE_KEY || "sb_publishable_euxWhCbSijGQmKVjqc5imQ_sxpbcxJ_",
+  SB_URL, SB_KEY,
   { auth: { flowType: "pkce", storageKey: "glance.auth", detectSessionInUrl: true, persistSession: true, autoRefreshToken: true } },
 );
 
@@ -28,4 +29,34 @@ export async function dropChart(id: string): Promise<SaveError> {
 }
 export async function dropAll(owner: string): Promise<SaveError> {
   return reason((await sb.from("glance_charts").delete().eq("owner", owner)).error);
+}
+
+/* ---------- 게시 ---------- */
+export type Embed = { code: string; chart_id: string; live: boolean; published_at: string; data: EmbedData };
+export async function fetchLive(): Promise<{ ids: string[]; error: SaveError }> {
+  const { data, error } = await sb.from("glance_embeds").select("chart_id").eq("live", true);
+  return { ids: (data ?? []).map((r) => r.chart_id as string), error: reason(error) };
+}
+export async function fetchEmbed(chartId: string): Promise<{ embed: Embed | null; error: SaveError }> {
+  const { data, error } = await sb.from("glance_embeds").select("code,chart_id,live,published_at,data").eq("chart_id", chartId).limit(1);
+  return { embed: ((data ?? [])[0] as Embed) ?? null, error: reason(error) };
+}
+export async function putEmbed(chartId: string, data: EmbedData, code: string, exists: boolean): Promise<{ embed: Embed | null; error: SaveError }> {
+  const now = new Date().toISOString(), change = { data, live: true, published_at: now };
+  const update = () => sb.from("glance_embeds").update(change).eq("chart_id", chartId).select("code").limit(1);
+  if (!exists) {
+    const { error } = await sb.from("glance_embeds").insert({ code, chart_id: chartId, ...change });
+    if (!error) return { embed: { code, chart_id: chartId, ...change }, error: "" };
+    if (error.code !== "23505") return { embed: null, error: reason(error) }; // 23505: 다른 기기에서 먼저 게시함 → 그 주소를 이어 쓴다
+  }
+  const { data: rows, error } = await update();
+  const kept = rows?.[0]?.code as string | undefined;
+  return kept ? { embed: { code: kept, chart_id: chartId, ...change }, error: "" } : { embed: null, error: reason(error) || "network" };
+}
+export async function stopEmbed(chartId: string): Promise<SaveError> {
+  return reason((await sb.from("glance_embeds").update({ live: false }).eq("chart_id", chartId)).error);
+}
+/** 지운 차트를 되돌릴 때 붙여 둔 코드도 그대로 살린다 */
+export async function restoreEmbed(e: Embed): Promise<SaveError> {
+  return reason((await sb.from("glance_embeds").insert(e)).error);
 }

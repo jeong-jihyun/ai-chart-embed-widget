@@ -8,10 +8,11 @@ import { LocalCharts } from "@/components/LocalCharts";
 import { useStore } from "@/lib/store";
 
 export default function Library() {
-  const { ready, charts, user, loading, loadError, reload } = useStore();
+  const { ready, charts, live, user, loading, loadError, reload } = useStore();
   const start = useNewChart();
   const [q, setQ] = useState("");
-  const list = charts.filter((c) => c.title.toLowerCase().includes(q.trim().toLowerCase()));
+  const [show, setShow] = useState<"all" | "live" | "draft">("all");
+  const list = charts.filter((c) => (show === "all" || live.includes(c.id) === (show === "live")) && c.title.toLowerCase().includes(q.trim().toLowerCase()));
   return (
     <div className="stack">
       <div className="row"><h1>보관함</h1><button className="btn primary compact" onClick={() => start()}><Icon name="plus" size={20} />새 차트</button></div>
@@ -22,7 +23,8 @@ export default function Library() {
       {charts.length > 0 && (
         <>
           <label className="searchbox"><Icon name="search" size={20} /><input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="제목으로 찾기" aria-label="제목으로 찾기" /></label>
-          {list.length ? <div className="grid">{list.map((c) => <ChartCard key={c.id} chart={c} removable />)}</div> : <p className="muted">'{q}'에 맞는 차트가 없어요.</p>}
+          {user && <div className="chips" role="radiogroup" aria-label="상태">{([["all", "전체", charts.length], ["live", "게시 중", live.length], ["draft", "게시 전", charts.length - live.length]] as const).map(([k, t, n]) => <button key={k} className="chip" role="radio" aria-checked={show === k} onClick={() => setShow(k)}>{t} {n}</button>)}</div>}
+          {list.length ? <div className="grid">{list.map((c) => <ChartCard key={c.id} chart={c} removable />)}</div> : <p className="muted">{q.trim() ? `'${q}'에 맞는 차트가 없어요.` : show === "live" ? "게시 중인 차트가 없어요. 차트의 게시 버튼을 눌러 보세요." : "게시 전인 차트가 없어요."}</p>}
         </>
       )}
       {ready && !user && <div className="note"><Icon name="info" size={20} /><span>지금은 이 브라우저에만 저장돼요. <Link className="link inline" href="/login">로그인하면</Link> 휴대폰과 PC에서 같은 차트를 볼 수 있어요.</span></div>}

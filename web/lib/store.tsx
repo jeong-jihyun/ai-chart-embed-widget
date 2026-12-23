@@ -1,7 +1,7 @@
 "use client";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { AxisStart, ChartType, Role, WarnCode } from "./core.ts";
-import { dropAll, dropChart, fetchCharts, putChart, sb, type SaveError } from "./supabase.ts";
+import { dropAll, dropChart, fetchCharts, fetchEmbed, fetchLive, putChart, restoreEmbed, sb, type Embed, type SaveError } from "./supabase.ts";
 
 export type Palette = "blue" | "orange" | "purple" | "pink";
 
@@ -35,10 +35,11 @@ type Store = {
   user: User | null; // 로그인한 사람 (없으면 이 브라우저에 저장)
   charts: SavedChart[]; // 로그인했으면 내 계정의 차트, 아니면 이 브라우저의 차트
   local: SavedChart[]; // 이 브라우저에만 있는 차트
+  live: string[]; // 게시 중인 차트 번호
   loading: boolean;
   loadError: boolean;
   reload: () => Promise<void>;
-  save: (c: Draft & { type: ChartType }) => Promise<SaveError>;
+  save: (c: Draft & { type: ChartType }) => Promise<{ id: string; error: SaveError }>;
   remove: (id: string) => Promise<boolean>;
   restore: (c: SavedChart) => Promise<void>;
   clearAll: () => Promise<boolean>;
@@ -68,6 +69,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [draft, setD] = useState<Draft>(EMPTY);
   const [local, setLocal] = useState<SavedChart[]>([]);
   const [mine, setMine] = useState<SavedChart[]>([]);
+  const [live, setLive] = useState<string[]>([]);
+  const gone = useRef(new Map<string, Embed>()); // 방금 지운 차트의 게시 정보 (되돌리기용)
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState(false);
@@ -80,26 +83,27 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     setD({ ...EMPTY, ...OLD, ...read("glance.draft", EMPTY) });
     setLocal(read<SavedChart[]>("glance.charts", []).map((c) => ({ ...EMPTY, ...OLD, ...c }))); // 예전에 저장한 차트에는 없던 칸을 채운다
     setS({ ...DEFAULTS, ...read("glance.settings", DEFAULTS) });
-    let live = true;
+    let on = true;
     const apply = (u: Parameters<typeof toUser>[0] | null | undefined) => {
-      if (!live) return;
+      if (!on) return;
       const next = u ? toUser(u) : null;
       if ((next?.id ?? null) === who.current) return;
       who.current = next?.id ?? null;
-      setMine([]); setLoadError(false); setLoading(!!next); setUser(next);
+      setMine([]); setLive([]); gone.current.clear(); setLoadError(false); setLoading(!!next); setUser(next);
     };
     // 이 콜백 안에서 sb를 기다리면 서로 막히므로 값만 옮긴다
-    const { data } = sb.auth.onAuthStateChange((e, session) => { apply(session?.user); if (e === "INITIAL_SESSION" && live) setReady(true); });
-    const slow = setTimeout(() => live && setReady(true), 2500); // 인터넷이 끊겨 로그인 확인이 늦어도 화면은 연다
-    return () => { live = false; clearTimeout(slow); data.subscription.unsubscribe(); };
+    const { data } = sb.auth.onAuthStateChange((e, session) => { apply(session?.user); if (e === "INITIAL_SESSION" && on) setReady(true); });
+    const slow = setTimeout(() => on && setReady(true), 2500); // 인터넷이 끊겨 로그인 확인이 늦어도 화면은 연다
+    return () => { on = false; clearTimeout(slow); data.subscription.unsubscribe(); };
   }, []);
 
   const reload = useCallback(async () => {
     const id = who.current;
     if (!id) return;
-    const { list, error } = await fetchCharts().catch(() => ({ list: [], error: "network" as const }));
+    const [{ list, error }, pub] = await Promise.all([fetchCharts().catch(() => ({ list: [], error: "network" as const })), fetchLive().catch(() => ({ ids: [], error: "network" as const }))]);
     if (who.current !== id) return;
     if (!error) setMine(list.map((c) => ({ ...EMPTY, ...OLD, ...c })));
+    if (!pub.error) setLive(pub.ids);
     setLoadError(!!error); setLoading(false);
   }, []);
   useEffect(() => {
@@ -137,29 +141,40 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     const wipeDraft = () => { setD(EMPTY); write("glance.draft", EMPTY); };
     const net = (p: Promise<SaveError>) => p.catch(() => "network" as const);
     return {
-      ready, draft, setDraft, settings, toast, user, local, loading, loadError, reload, charts: user ? mine : local,
+      ready, draft, setDraft, settings, toast, user, local, live, loading, loadError, reload, charts: user ? mine : local,
       save: async (c) => {
         const item: SavedChart = { ...c, id: c.id ?? crypto.randomUUID(), updatedAt: Date.now() };
         if (user) {
           const err = await net(putChart(item));
-          if (err) { setD((d) => ({ ...d, id: item.id })); return err; } // 표는 그대로 두고, 다시 눌러도 두 개가 되지 않게 번호를 고정
+          if (err) { setD((d) => ({ ...d, id: item.id })); return { id: item.id, error: err }; } // 표는 그대로 두고, 다시 눌러도 두 개가 되지 않게 번호를 고정
           setMine(add(item));
-        } else if (!putLocal(add(item)(local))) return "full";
+        } else if (!putLocal(add(item)(local))) return { id: item.id, error: "full" };
         wipeDraft();
-        return "";
+        return { id: item.id, error: "" };
       },
       remove: async (id) => {
         if (!user) return putLocal(local.filter((c) => c.id !== id));
+        if (live.includes(id)) {
+          const r = await fetchEmbed(id).catch(() => null);
+          if (!r || r.error) return false; // 되돌릴 수 없는 채로 지우지 않는다
+          if (r.embed) gone.current.set(id, r.embed);
+        }
         if (await net(dropChart(id))) return false;
+        setLive((l) => l.filter((x) => x !== id));
         setMine((l) => l.filter((c) => c.id !== id));
         return true;
       },
       restore: async (c) => {
         if (!user) { putLocal(add(c)(local)); return; }
-        if (await net(putChart(c))) toast("되돌리지 못했어요. 인터넷 연결을 확인해 주세요"); else setMine(add(c));
+        if (await net(putChart(c))) { toast("되돌리지 못했어요. 인터넷 연결을 확인해 주세요"); return; }
+        setMine(add(c));
+        const e = gone.current.get(c.id);
+        if (!e) return;
+        if (await net(restoreEmbed(e))) toast("차트는 되돌렸지만 게시는 되살리지 못했어요. 다시 게시해 주세요");
+        else { gone.current.delete(c.id); setLive((l) => [...l, c.id]); }
       },
       clearAll: async () => {
-        if (user) { if (await net(dropAll(user.id))) return false; setMine([]); } else if (!putLocal([])) return false;
+        if (user) { if (await net(dropAll(user.id))) return false; setMine([]); setLive([]); } else if (!putLocal([])) return false;
         wipeDraft();
         return true;
       },
@@ -181,7 +196,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       },
       setSettings: (s) => { const next = { ...settings, ...s }; setS(next); write("glance.settings", next); },
     };
-  }, [ready, draft, setDraft, user, mine, local, loading, loadError, reload, settings, toast]);
+  }, [ready, draft, setDraft, user, mine, local, live, loading, loadError, reload, settings, toast]);
 
   return (
     <Ctx.Provider value={value}>

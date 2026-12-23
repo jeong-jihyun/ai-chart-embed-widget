@@ -231,3 +231,19 @@ test("엑셀 읽기", async () => {
   await assert.rejects(readXlsx(new Uint8Array([0xd0, 0xcf, 0x11, 0xe0]).buffer), /옛 엑셀/);
   await assert.rejects(readXlsx(new TextEncoder().encode("엑셀이 아닌 글").buffer as ArrayBuffer), /읽지 못했어요/);
 });
+
+test("게시: 그리지 않은 열과 원본은 내보내지 않는다", async () => {
+  const { makeEmbed, same, newCode, isCode, embedCode } = await import("../lib/embed.ts");
+  const p = parseTable("이름,담당자,매출,원가\n가,홍길동,10,5\n나,김철수,20,9\n합계,,30,14"); assert.ok(p.ok);
+  const roles = ["category", "skip", "number", "number"] as Role[];
+  const model = prepareChart(p.table, { roles, dropTotal: true, mergeDuplicates: true })!;
+  const base = { model, raw: model, title: "t", note: "", palette: "blue", axis: "auto" as const, fold: false, numbers: "short" as const };
+  const d = makeEmbed({ ...base, type: "donut" }, { table: true, mark: true, theme: "light" });
+  const s = JSON.stringify(d);
+  for (const x of ["홍길동", "담당자", "원가", "합계"]) assert.ok(!s.includes(x), x);
+  assert.equal(d.model.wide.length, 1);
+  assert.equal(makeEmbed({ ...base, type: "bar" }, { table: false, mark: true, theme: "light" }).model.wide.length, 0);
+  assert.ok(same({ a: 1, b: [{ c: 2, d: null }] }, { b: [{ d: null, c: 2 }], a: 1 })); assert.ok(!same({ a: 1 }, { a: 2 }));
+  assert.ok(isCode(newCode())); assert.notEqual(newCode(), newCode());
+  assert.ok(!embedCode("https://x/e/1", '"><script>', 400).includes("<script>"));
+});

@@ -55,11 +55,14 @@ export default function Edit() {
   const open = warns.filter((w) => !draft.dismissed[w.code]), kept = warns.filter((w) => draft.dismissed[w.code]);
   const fix = (w: Warning) => { const before = { type, axis: draft.axis, fold: draft.fold }; setDraft(w.fix); toast("고쳤어요", { label: "되돌리기", run: () => setDraft(before) }); };
   const chart = <Chart model={m} raw={raw} type={type} title={title} numbers={settings.numbers} height={320} axis={draft.axis} fold={draft.fold} palette={draft.palette} />;
-  const done = async () => {
+  const done = async (publish = false) => {
+    if (publish && !user) { toast("로그인하면 게시할 수 있어요. 만들던 차트는 그대로 있어요"); router.push("/login"); return; }
     setBusy("save");
-    const err = await save({ ...draft, title, type });
+    const { id, error: err } = await save({ ...draft, title, type });
     if (!err) {
-      setSaved(true); router.push("/library");
+      setSaved(true);
+      if (publish) { router.push(`/publish/${id}`); return; }
+      router.push("/library");
       if (user) toast("내 계정에 저장했어요"); else toast("이 브라우저에 저장했어요", { label: "로그인", run: () => router.push("/login") });
       return;
     }
@@ -125,8 +128,9 @@ export default function Edit() {
       </div>
       {stage && <div className="png-stage" ref={stageRef} data-theme="light" aria-hidden="true"><div style={{ width: type === "donut" ? 260 : 736 }}><Chart model={m} raw={raw} type={type} numbers={settings.numbers} height={380} axis={draft.axis} fold={draft.fold} palette={draft.palette} /></div></div>}
       <div className="cta-bar">
-        <Link href="/create/recommend" className="btn"><Icon name="back" size={20} />추천</Link>
-        <button className="btn primary" disabled={busy === "save"} onClick={done}>{busy === "save" ? "저장하는 중" : "보관함에 저장"}</button>
+        <Link href="/create/recommend" className="btn" aria-label="추천으로 돌아가기"><Icon name="back" size={20} /><span className="roomy">추천</span></Link>
+        <button className="btn" disabled={busy === "save"} onClick={() => void done()}>{busy === "save" ? "저장하는 중" : "보관함에 저장"}</button>
+        <button className="btn primary" disabled={busy === "save"} onClick={() => void done(true)}>게시하기</button>
       </div>
     </div>
   );
