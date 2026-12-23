@@ -1,6 +1,8 @@
 "use client";
+import Link from "next/link";
 import { useState } from "react";
 import { Icon } from "@/components/Icon";
+import { LocalCharts } from "@/components/LocalCharts";
 import { useStore, type Settings } from "@/lib/store";
 
 const HELP = [
@@ -19,11 +21,19 @@ function Choice<K extends keyof Settings>({ icon, label, sub, k, items }: { icon
 }
 
 export default function SettingsPage() {
-  const { charts, clearAll, toast } = useStore();
+  const { ready, charts, clearAll, toast, user, signOut, loading, loadError } = useStore();
   const [ask, setAsk] = useState(false);
+  const [busy, setBusy] = useState(false);
   return (
     <div className="stack narrow">
       <h1>설정</h1>
+      {ready && <section className="stack-s"><h2>계정</h2>
+        <div className="card setting"><Icon name="user" />
+          {user ? <><span><b>{user.name}</b><small>{[user.via && `${user.via} 로그인`, user.email].filter(Boolean).join(" · ")}</small></span><button className="btn" onClick={async () => { await signOut(); toast("로그아웃했어요"); }}>로그아웃</button></>
+            : <><span><b>로그인하지 않았어요</b><small>로그인하면 여러 기기에서 같은 차트를 봐요</small></span><Link className="btn primary" href="/login">로그인</Link></>}
+        </div>
+        <LocalCharts />
+      </section>}
       <section className="stack-s"><h2>화면</h2>
         <div className="group">
           <Choice icon="sun" label="밝기" sub="앱 전체의 밝기" k="theme" items={[["system", "기기 따라"], ["light", "밝게"], ["dark", "어둡게"]]} />
@@ -32,9 +42,9 @@ export default function SettingsPage() {
       </section>
       <section className="stack-s"><h2>내 데이터</h2>
         <div className="card setting wrap"><Icon name="library" />
-          <span><b>이 브라우저에만 저장돼요</b><small>표와 차트를 서버에 저장하지 않아요. AI 제목을 누를 때만 계산한 문장 몇 줄을 보내요</small></span>
-          {!ask ? <button className="btn" disabled={!charts.length} onClick={() => setAsk(true)}>모두 지우기 ({charts.length})</button>
-            : <div className="tools"><button className="btn danger" onClick={() => { clearAll(); setAsk(false); toast("모두 지웠어요"); }}>{charts.length}개 지우기</button><button className="btn" onClick={() => setAsk(false)}>취소</button></div>}
+          <span><b>{user ? "내 계정에 저장돼요" : "이 브라우저에만 저장돼요"}</b><small>{user ? "나만 볼 수 있어요. 100개까지 저장돼요." : "표와 차트를 서버에 저장하지 않아요."} AI 제목을 누를 때만 계산한 문장 몇 줄을 보내요</small></span>
+          {!ask ? <button className="btn" disabled={!charts.length || loading || loadError} onClick={() => setAsk(true)}>모두 지우기 ({charts.length})</button>
+            : <div className="tools"><button className="btn danger" disabled={busy} onClick={async () => { setBusy(true); const ok = await clearAll(); setBusy(false); if (ok) setAsk(false); toast(ok ? "모두 지웠어요" : "지우지 못했어요. 다시 눌러 주세요"); }}>{charts.length}개 지우기</button><button className="btn" onClick={() => setAsk(false)}>취소</button></div>}
         </div>
       </section>
       <section className="stack-s"><h2>도움말</h2>

@@ -1,6 +1,7 @@
 "use client";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { AxisStart, ChartType, Role, WarnCode } from "./core.ts";
+import { dropAll, dropChart, fetchCharts, putChart, sb, type SaveError } from "./supabase.ts";
 
 export type Palette = "blue" | "orange" | "purple" | "pink";
 
@@ -20,6 +21,7 @@ export type Draft = {
   dismissed: Partial<Record<WarnCode, string>>; // 그대로 두기로 한 경고와 이유
 };
 export type SavedChart = Draft & { id: string; type: ChartType; updatedAt: number };
+export type User = { id: string; name: string; email: string; via: string };
 export type Settings = { theme: "system" | "light" | "dark"; numbers: "short" | "full" };
 
 export const EMPTY: Draft = { id: null, text: "", title: "", roles: null, dropTotal: true, mergeDuplicates: true, split: true, type: null, note: "", palette: "blue", axis: "auto", fold: false, dismissed: {} };
@@ -30,11 +32,18 @@ type Store = {
   ready: boolean;
   draft: Draft;
   setDraft: (d: Partial<Draft>) => void;
-  charts: SavedChart[];
-  save: (c: Draft & { type: ChartType }) => boolean;
-  remove: (id: string) => void;
-  restore: (c: SavedChart) => void;
-  clearAll: () => void;
+  user: User | null; // 로그인한 사람 (없으면 이 브라우저에 저장)
+  charts: SavedChart[]; // 로그인했으면 내 계정의 차트, 아니면 이 브라우저의 차트
+  local: SavedChart[]; // 이 브라우저에만 있는 차트
+  loading: boolean;
+  loadError: boolean;
+  reload: () => Promise<void>;
+  save: (c: Draft & { type: ChartType }) => Promise<SaveError>;
+  remove: (id: string) => Promise<boolean>;
+  restore: (c: SavedChart) => Promise<void>;
+  clearAll: () => Promise<boolean>;
+  importLocal: () => Promise<{ moved: number; error: SaveError }>;
+  signOut: () => Promise<void>;
   settings: Settings;
   setSettings: (s: Partial<Settings>) => void;
   toast: (msg: string, action?: { label: string; run: () => void }) => void;
@@ -47,20 +56,59 @@ const read = <T,>(k: string, fallback: T): T => {
 };
 const write = (k: string, v: unknown) => { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch { return false; } };
 
+const VIA: Record<string, string> = { google: "구글", kakao: "카카오", "custom:naver": "네이버", email: "이메일" };
+function toUser(u: { id: string; email?: string; user_metadata?: Record<string, unknown>; app_metadata?: { provider?: string } }): User {
+  const m = u.user_metadata ?? {}, text = (v: unknown) => (typeof v === "string" ? v.trim() : "");
+  const email = u.email ?? "";
+  return { id: u.id, email, name: text(m.nickname) || text(m.name) || text(m.full_name) || email.split("@")[0] || "내 계정", via: VIA[u.app_metadata?.provider ?? ""] ?? "" };
+}
+
 export function StoreProvider({ children }: { children: ReactNode }) {
   const [ready, setReady] = useState(false);
   const [draft, setD] = useState<Draft>(EMPTY);
-  const [charts, setC] = useState<SavedChart[]>([]);
+  const [local, setLocal] = useState<SavedChart[]>([]);
+  const [mine, setMine] = useState<SavedChart[]>([]);
+  const [user, setUser] = useState<User | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [loadError, setLoadError] = useState(false);
+  const who = useRef<string | null>(null); // 늦게 온 응답이 다른 사람 화면에 섞이지 않게
   const [settings, setS] = useState<Settings>(DEFAULTS);
   const [msg, setMsg] = useState<{ text: string; action?: { label: string; run: () => void } } | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
   useEffect(() => {
     setD({ ...EMPTY, ...OLD, ...read("glance.draft", EMPTY) });
-    setC(read<SavedChart[]>("glance.charts", []).map((c) => ({ ...EMPTY, ...OLD, ...c }))); // 예전에 저장한 차트에는 없던 칸을 채운다
+    setLocal(read<SavedChart[]>("glance.charts", []).map((c) => ({ ...EMPTY, ...OLD, ...c }))); // 예전에 저장한 차트에는 없던 칸을 채운다
     setS({ ...DEFAULTS, ...read("glance.settings", DEFAULTS) });
-    setReady(true);
+    let live = true;
+    const apply = (u: Parameters<typeof toUser>[0] | null | undefined) => {
+      if (!live) return;
+      const next = u ? toUser(u) : null;
+      if ((next?.id ?? null) === who.current) return;
+      who.current = next?.id ?? null;
+      setMine([]); setLoadError(false); setLoading(!!next); setUser(next);
+    };
+    // 이 콜백 안에서 sb를 기다리면 서로 막히므로 값만 옮긴다
+    const { data } = sb.auth.onAuthStateChange((e, session) => { apply(session?.user); if (e === "INITIAL_SESSION" && live) setReady(true); });
+    const slow = setTimeout(() => live && setReady(true), 2500); // 인터넷이 끊겨 로그인 확인이 늦어도 화면은 연다
+    return () => { live = false; clearTimeout(slow); data.subscription.unsubscribe(); };
   }, []);
+
+  const reload = useCallback(async () => {
+    const id = who.current;
+    if (!id) return;
+    const { list, error } = await fetchCharts().catch(() => ({ list: [], error: "network" as const }));
+    if (who.current !== id) return;
+    if (!error) setMine(list.map((c) => ({ ...EMPTY, ...OLD, ...c })));
+    setLoadError(!!error); setLoading(false);
+  }, []);
+  useEffect(() => {
+    if (!user) return;
+    void reload();
+    const back = () => { if (document.visibilityState === "visible") void reload(); }; // 다른 기기에서 고친 것을 돌아왔을 때 보여 준다
+    document.addEventListener("visibilitychange", back);
+    return () => document.removeEventListener("visibilitychange", back);
+  }, [user, reload]);
   useEffect(() => {
     if (!ready) return;
     const t = setTimeout(() => write("glance.draft", draft), 250);
@@ -83,21 +131,57 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const setDraft = useCallback((d: Partial<Draft>) => setD((p) => ({ ...p, ...d })), []);
 
   const value = useMemo<Store>(() => {
-    const put = (next: SavedChart[]) => { const ok = write("glance.charts", next); if (ok) setC(next); return ok; };
+    const putLocal = (next: SavedChart[]) => { const ok = write("glance.charts", next); if (ok) setLocal(next); return ok; };
+    const sorted = (l: SavedChart[]) => [...l].sort((a, b) => b.updatedAt - a.updatedAt);
+    const add = (c: SavedChart) => (l: SavedChart[]) => sorted([c, ...l.filter((x) => x.id !== c.id)]);
+    const wipeDraft = () => { setD(EMPTY); write("glance.draft", EMPTY); };
+    const net = (p: Promise<SaveError>) => p.catch(() => "network" as const);
     return {
-      ready, draft, setDraft, charts, settings, toast,
-      save: (c) => {
+      ready, draft, setDraft, settings, toast, user, local, loading, loadError, reload, charts: user ? mine : local,
+      save: async (c) => {
         const item: SavedChart = { ...c, id: c.id ?? crypto.randomUUID(), updatedAt: Date.now() };
-        const ok = put([item, ...charts.filter((x) => x.id !== item.id)]);
-        if (ok) { setD(EMPTY); write("glance.draft", EMPTY); }
-        return ok;
+        if (user) {
+          const err = await net(putChart(item));
+          if (err) { setD((d) => ({ ...d, id: item.id })); return err; } // 표는 그대로 두고, 다시 눌러도 두 개가 되지 않게 번호를 고정
+          setMine(add(item));
+        } else if (!putLocal(add(item)(local))) return "full";
+        wipeDraft();
+        return "";
       },
-      remove: (id) => { put(charts.filter((c) => c.id !== id)); },
-      restore: (c) => { put([...charts.filter((x) => x.id !== c.id), c].sort((a, b) => b.updatedAt - a.updatedAt)); },
-      clearAll: () => { put([]); setD(EMPTY); },
+      remove: async (id) => {
+        if (!user) return putLocal(local.filter((c) => c.id !== id));
+        if (await net(dropChart(id))) return false;
+        setMine((l) => l.filter((c) => c.id !== id));
+        return true;
+      },
+      restore: async (c) => {
+        if (!user) { putLocal(add(c)(local)); return; }
+        if (await net(putChart(c))) toast("되돌리지 못했어요. 인터넷 연결을 확인해 주세요"); else setMine(add(c));
+      },
+      clearAll: async () => {
+        if (user) { if (await net(dropAll(user.id))) return false; setMine([]); } else if (!putLocal([])) return false;
+        wipeDraft();
+        return true;
+      },
+      importLocal: async () => {
+        let left = local, error: SaveError = "";
+        const moved: SavedChart[] = [];
+        for (const c of local) {
+          error = await net(putChart(c));
+          if (error) break;
+          moved.push(c); left = left.filter((x) => x.id !== c.id); // 옮겨진 것만 이 브라우저에서 지운다
+        }
+        putLocal(left);
+        setMine((l) => moved.reduce((acc, c) => add(c)(acc), l));
+        return { moved: moved.length, error };
+      },
+      signOut: async () => {
+        await sb.auth.signOut({ scope: "local" });
+        wipeDraft(); // 함께 쓰는 컴퓨터에 만들던 표가 남지 않게
+      },
       setSettings: (s) => { const next = { ...settings, ...s }; setS(next); write("glance.settings", next); },
     };
-  }, [ready, draft, setDraft, charts, settings, toast]);
+  }, [ready, draft, setDraft, user, mine, local, loading, loadError, reload, settings, toast]);
 
   return (
     <Ctx.Provider value={value}>

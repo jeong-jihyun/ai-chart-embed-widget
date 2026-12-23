@@ -14,10 +14,11 @@ const PALETTES: [Palette, string][] = [["blue", "파랑"], ["orange", "주황"],
 const TABS = ["글", "모양", "세로축"] as const;
 
 export default function Edit() {
-  const { ready, draft, setDraft, save, settings, toast } = useStore();
+  const { ready, draft, setDraft, save, settings, toast, user } = useStore();
   const router = useRouter();
   const [tab, setTab] = useState<(typeof TABS)[number]>("글");
   const [busy, setBusy] = useState<"" | "save" | "png">("");
+  const [saved, setSaved] = useState(false);
   const [stage, setStage] = useState(false);
   const stageRef = useRef<HTMLDivElement>(null);
   const a = useMemo(() => analyze(draft), [draft.text, draft.roles, draft.dropTotal, draft.mergeDuplicates, draft.split]); // eslint-disable-line
@@ -41,7 +42,7 @@ export default function Edit() {
     return () => { live = false; clearTimeout(t); };
   }, [stage]); // eslint-disable-line
 
-  if (!ready || busy === "save") return <div className="stack"><Stepper now={2} /></div>;
+  if (!ready || saved) return <div className="stack"><Stepper now={2} /></div>;
   if (!m) {
     return (
       <div className="stack"><Stepper now={2} />
@@ -54,10 +55,18 @@ export default function Edit() {
   const open = warns.filter((w) => !draft.dismissed[w.code]), kept = warns.filter((w) => draft.dismissed[w.code]);
   const fix = (w: Warning) => { const before = { type, axis: draft.axis, fold: draft.fold }; setDraft(w.fix); toast("고쳤어요", { label: "되돌리기", run: () => setDraft(before) }); };
   const chart = <Chart model={m} raw={raw} type={type} title={title} numbers={settings.numbers} height={320} axis={draft.axis} fold={draft.fold} palette={draft.palette} />;
-  const done = () => {
+  const done = async () => {
     setBusy("save");
-    if (save({ ...draft, title, type })) { toast("보관함에 저장했어요"); router.push("/library"); }
-    else { setBusy(""); toast("저장 공간이 부족해요. 보관함에서 안 쓰는 차트를 지워 주세요"); }
+    const err = await save({ ...draft, title, type });
+    if (!err) {
+      setSaved(true); router.push("/library");
+      if (user) toast("내 계정에 저장했어요"); else toast("이 브라우저에 저장했어요", { label: "로그인", run: () => router.push("/login") });
+      return;
+    }
+    setBusy("");
+    toast(err === "full" ? (user ? "저장할 수 있는 양을 넘었어요. 보관함에서 안 쓰는 차트를 지워 주세요" : "저장 공간이 부족해요. 보관함에서 안 쓰는 차트를 지워 주세요")
+      : err === "login" ? "로그인이 풀렸어요. 다시 로그인해 주세요. 만들던 차트는 그대로 있어요" : "저장하지 못했어요. 차트는 그대로 있으니 다시 눌러 주세요",
+      err === "login" ? { label: "로그인", run: () => router.push("/login") } : undefined);
   };
 
   return (
@@ -117,7 +126,7 @@ export default function Edit() {
       {stage && <div className="png-stage" ref={stageRef} data-theme="light" aria-hidden="true"><div style={{ width: type === "donut" ? 260 : 736 }}><Chart model={m} raw={raw} type={type} numbers={settings.numbers} height={380} axis={draft.axis} fold={draft.fold} palette={draft.palette} /></div></div>}
       <div className="cta-bar">
         <Link href="/create/recommend" className="btn"><Icon name="back" size={20} />추천</Link>
-        <button className="btn primary" onClick={done}>보관함에 저장</button>
+        <button className="btn primary" disabled={busy === "save"} onClick={done}>{busy === "save" ? "저장하는 중" : "보관함에 저장"}</button>
       </div>
     </div>
   );

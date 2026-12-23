@@ -14,6 +14,7 @@ const NAV = [
 
 export function Shell({ children }: { children: ReactNode }) {
   const path = usePathname();
+  const { ready, user } = useStore();
   const on = (h: string) => (h === "/" ? path === "/" : path.startsWith(h));
   const links = NAV.map((n) => (
     <Link key={n.href} href={n.href} className={on(n.href) ? "on" : ""} aria-current={on(n.href) ? "page" : undefined}>
@@ -24,7 +25,11 @@ export function Shell({ children }: { children: ReactNode }) {
   return (
     <div className="shell">
       <aside className="side"><nav aria-label="주 메뉴">{links}</nav></aside>
-      <header className="top">{brand}</header>
+      <header className="top">{brand}
+        {ready && path !== "/login" && (user
+          ? <Link href="/settings" className="account" aria-label={`${user.name} 계정 설정`}><i aria-hidden="true">{[...user.name][0]?.toUpperCase()}</i></Link>
+          : <Link href="/login" className="account text">로그인</Link>)}
+      </header>
       <main className="content">{children}</main>
       <nav className="tabs" aria-label="주 메뉴">{links}</nav>
     </div>

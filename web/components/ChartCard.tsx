@@ -30,7 +30,7 @@ export function ChartCard({ chart, removable = false }: { chart: SavedChart; rem
         <span className="chart-meta"><b>{chart.title}</b><small>{CHART_NAME[chart.type]} · {ago(chart.updatedAt)}</small></span>
       </button>
       {removable && (
-        <button className="icon-btn" aria-label={`${chart.title} 삭제`} onClick={() => { remove(chart.id); toast("차트를 지웠어요", { label: "되돌리기", run: () => restore(chart) }); }}>
+        <button className="icon-btn" aria-label={`${chart.title} 삭제`} onClick={async () => { if (await remove(chart.id)) toast("차트를 지웠어요", { label: "되돌리기", run: () => void restore(chart) }); else toast("지우지 못했어요. 다시 눌러 주세요"); }}>
           <Icon name="trash" size={20} />
         </button>
       )}
