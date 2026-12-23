@@ -52,6 +52,7 @@ export default function SettingsPage() {
       </section>
       <section className="stack-s"><h2>도움말</h2>
         <div className="group">{HELP.map(([q, a]) => <details key={q} className="card fold"><summary><Icon name="help" />{q}</summary><p>{a}</p></details>)}</div>
+        <p><Link className="more" href="/privacy">저장하는 정보 자세히 보기<Icon name="next" size={18} /></Link></p>
       </section>
     </div>
   );

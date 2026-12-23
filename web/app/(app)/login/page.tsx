@@ -1,5 +1,6 @@
 "use client";
 import type { Provider } from "@supabase/supabase-js";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState, type FormEvent } from "react";
 import { Icon } from "@/components/Icon";
@@ -79,7 +80,7 @@ export default function Login() {
             <button type="button" className="link" disabled={left > 0 || !!busy} onClick={() => void send(sent)}>{left > 0 ? `${left}초 뒤 다시 보내기` : "번호 다시 보내기"}</button></div>
         </>}
       </form>
-      <p className="muted small">로그인하지 않아도 차트를 만들고 이 브라우저에 저장할 수 있어요.</p>
+      <p className="muted small">로그인하지 않아도 차트를 만들고 이 브라우저에 저장할 수 있어요. <Link className="link inline" href="/privacy">저장하는 정보</Link></p>
     </div>
   );
 }

@@ -32,6 +32,6 @@ export async function generateMetadata({ params }: P): Promise<Metadata> {
 export default async function Embed({ params }: P) {
   const { code } = await params, o = await load(code);
   if (o === "none") return <Gate code={isCode(code) ? code : ""} />;
-  if (typeof o === "string") return <article className="embed gone"><p>{o === "blocked" ? "주인이 허용한 사이트에서만 볼 수 있는 차트예요." : "차트를 불러오지 못했어요. 잠시 뒤 새로 고쳐 주세요."}</p></article>;
+  if (typeof o === "string") return <article className="embed gone"><h1>{o === "blocked" ? "주인이 허용한 사이트에서만 볼 수 있는 차트예요." : "차트를 불러오지 못했어요. 잠시 뒤 새로 고쳐 주세요."}</h1></article>;
   return <><EmbedView d={o.data} fill /><ViewCount code={code} /></>;
 }

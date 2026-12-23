@@ -32,6 +32,7 @@ h1, .h1ish { font-family: "Segoe UI Variable Display", "Segoe UI", "Pretendard V
 h2 { font-size: 18px; line-height: 1.4; font-weight: 600; }
 b { font-weight: 600; }
 small { font-size: 14px; color: var(--muted); font-weight: 400; }
+#main:focus { outline: 0; }
 :focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; border-radius: var(--r-s); }
 .icon { flex: none; } .muted { color: var(--muted); } .small { font-size: 14px; } .lead { color: var(--muted); }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
@@ -145,10 +146,10 @@ select { flex: none; min-height: 44px; padding: 0 36px 0 12px; border-radius: va
 .drop.short textarea { height: 200px; } .only-me { max-width: 860px; margin: 0 auto; padding: 10px 16px; font-size: 14px; background: var(--info); color: var(--muted); }
 .toggle:disabled { opacity: .55; }
 /* 붙인 차트: 남의 사이트 안에서 열린다 */
-.embed { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; align-content: start; padding: 16px 16px 12px; background: var(--card); color: var(--ink); } .embed h1 { font-size: 18px; line-height: 1.4; } .embed .fold { border-top: 1px solid var(--line); } .embed .fold summary { padding: 0 2px; min-height: 44px; }
+.embed { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; align-content: start; padding: 16px 16px 12px; background: var(--card); color: var(--ink); } .embed h1, .embed h3 { margin: 0; font-family: inherit; font-size: 18px; line-height: 1.4; font-weight: 600; letter-spacing: 0; } .embed .fold { border-top: 1px solid var(--line); } .embed .fold summary { padding: 0 2px; min-height: 44px; }
 .embed .mark { justify-self: end; display: inline-flex; align-items: center; min-height: 24px; font-size: 13px; color: var(--muted); } .embed .mark:hover { text-decoration: underline; }
-.embed.gone { min-height: 100dvh; place-content: center; text-align: center; color: var(--muted); }
-html:has(body > .embed), body:has(> .embed) { background: transparent; } body > .embed { max-width: 860px; margin-inline: auto; }
+.embed.gone { min-height: 100dvh; place-content: center; text-align: center; color: var(--muted); } .embed.gone h1 { font-size: 16px; font-weight: 400; }
+html:has(.embed-page), body:has(> .embed-page) { background: transparent; } .embed-page > .embed { max-width: 860px; margin-inline: auto; }
 
 /* 설정: 한 줄에 카드 하나씩 */
 .group { display: grid; gap: 4px; } .setting { display: flex; align-items: center; gap: 14px; min-height: 68px; padding: 10px 14px; } .setting > .icon { color: var(--muted); } .setting > span { flex: 1; min-width: 0; } .setting b, .setting small { display: block; } .setting.wrap { flex-wrap: wrap; }
@@ -159,6 +160,9 @@ html:has(body > .embed), body:has(> .embed) { background: transparent; } body > 
 .or { display: flex; align-items: center; gap: 12px; font-size: 14px; color: var(--muted); } .or::before, .or::after { content: ""; flex: 1; height: 1px; background: var(--line); }
 .code input { font-size: 24px; letter-spacing: .3em; text-align: center; font-variant-numeric: tabular-nums; }
 .link.inline { text-decoration: underline; text-underline-offset: 3px; padding: 0; } .note .btn { margin-top: 10px; }
+
+.plain-list { padding: 4px 16px; } .plain-list li { padding: 11px 0; } .plain-list li + li { border-top: 1px solid var(--line); }
+.skip { position: fixed; left: 12px; top: -60px; z-index: 30; padding: 11px 16px; border-radius: var(--r-s); background: var(--accent); color: var(--on-accent); font-weight: 600; } .skip:focus { top: 10px; }
 
 /* 차트 색 테마: 이웃한 색끼리 색약 구분 검사를 통과한 순서 */
 [data-palette] { --on-c1: #fff; --c1: var(--h1); --c2: var(--h2); --c3: var(--h3); --c4: var(--h4); --c5: var(--h5); --c6: var(--h6); }

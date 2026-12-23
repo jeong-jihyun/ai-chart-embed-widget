@@ -20,7 +20,7 @@ export function EmbedView({ d, fill = false, home = "/" }: { d: EmbedData; fill?
   }, [fill]);
   return (
     <article ref={box} className="embed" data-theme={d.theme}>
-      <h1>{d.title}</h1>
+      {fill ? <h1>{d.title}</h1> : <h3>{d.title}</h3>}
       <Chart model={d.model} type={d.type} title={d.title} numbers={d.numbers} height={h} axis={d.axis} fold={d.fold} palette={d.palette} />
       {d.note && <p className="chart-note">{d.note}</p>}
       {d.table && <details className="fold"><summary>숫자를 표로 보기</summary><DataTable model={d.model} limit={50} /></details>}

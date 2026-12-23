@@ -26,5 +26,5 @@ export function Gate({ code }: { code: string }) {
     return () => { on = false; };
   }, [code]);
   if (mine) return <><p className="only-me">나만 볼 수 있는 차트예요. 다른 사람에게는 보이지 않아요.</p><EmbedView d={mine} fill /></>;
-  return <article className="embed gone"><p>지금은 볼 수 없는 차트예요.</p></article>;
+  return <article className="embed gone"><h1>지금은 볼 수 없는 차트예요.</h1></article>;
 }

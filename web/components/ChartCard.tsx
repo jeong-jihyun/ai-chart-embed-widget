@@ -31,10 +31,10 @@ export function ChartCard({ chart, removable = false }: { chart: SavedChart; rem
   const { updatedAt: _u, ...draft } = chart;
   return (
     <article className="card chart-card">
-      <button className="open" onClick={() => { setDraft(draft); router.push("/create/edit"); }} aria-label={`${chart.title} 열기`}>
-        <div className="thumb">{model && <Chart model={model} raw={a.error === null ? a.raw : undefined} type={chart.type} title={chart.title} height={110} mini axis={chart.axis} fold={chart.fold} palette={chart.palette} />}</div>
+      <button className="open" onClick={() => { setDraft(draft); router.push("/create/edit"); }}>
+        <div className="thumb" aria-hidden="true">{model && <Chart model={model} raw={a.error === null ? a.raw : undefined} type={chart.type} title={chart.title} height={110} mini axis={chart.axis} fold={chart.fold} palette={chart.palette} />}</div>
         {warns.length > 0 && <span className="badge"><Icon name="warn" size={15} />확인 {warns.length}</span>}
-        <span className="chart-meta"><b>{chart.title}</b><small>{CHART_NAME[chart.type]} · {ago(chart.updatedAt)}{on && <em className="on-air"> · {pub.scope === "private" ? "나만 보기" : `게시 중 · 조회 ${pub.views.toLocaleString("ko-KR")}`}</em>}</small></span>
+        <span className="chart-meta"><b>{chart.title}<span className="sr"> 열기</span></b><small>{CHART_NAME[chart.type]} · {ago(chart.updatedAt)}{on && <em className="on-air"> · {pub.scope === "private" ? "나만 보기" : `게시 중 · 조회 ${pub.views.toLocaleString("ko-KR")}`}</em>}</small></span>
       </button>
       {removable && !ask && <div className="card-tools">
         {user && <Link className="btn" href={`/publish/${chart.id}`} aria-label={`${chart.title} ${on ? "게시 관리" : "게시"}`}>{on ? "게시 관리" : "게시"}</Link>}

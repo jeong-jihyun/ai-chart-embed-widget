@@ -1,1 +1,1 @@
-{"base": "http://localhost:3000", "pages": ["/", "/create", "/create/recommend", "/create/edit", "/library", "/settings", "/login"], "sizes": [[320, 700], [390, 844], [884, 1104], [1440, 900]], "outDir": "layout-check"}
+{"base": "http://localhost:3000", "pages": ["/", "/create", "/create/recommend", "/create/edit", "/library", "/settings", "/login", "/privacy"], "sizes": [[320, 700], [390, 844], [884, 1104], [1440, 900]], "outDir": "layout-check"}

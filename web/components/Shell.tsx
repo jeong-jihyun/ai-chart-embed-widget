@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import type { ReactNode } from "react";
+import type { KeyboardEvent, ReactNode } from "react";
 import { Icon, Logo } from "./Icon";
 import { EMPTY, useStore } from "@/lib/store";
 
@@ -11,6 +11,14 @@ const NAV = [
   { href: "/library", label: "보관함", icon: "library" },
   { href: "/settings", label: "설정", icon: "settings" },
 ];
+
+/** 하나를 고르는 단추 묶음(라디오·탭)은 화살표 키로도 옮겨 다닌다 */
+function arrows(e: KeyboardEvent<HTMLElement>) {
+  const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key], el = e.target as HTMLElement, role = el.getAttribute("role");
+  if (!step || (role !== "radio" && role !== "tab")) return;
+  const all = [...(el.closest('[role="radiogroup"],[role="tablist"]')?.querySelectorAll<HTMLElement>(`[role="${role}"]:not(:disabled)`) ?? [])], next = all[(all.indexOf(el) + step + all.length) % all.length];
+  if (next) { e.preventDefault(); next.focus(); next.click(); }
+}
 
 export function Shell({ children }: { children: ReactNode }) {
   const path = usePathname();
@@ -24,13 +32,14 @@ export function Shell({ children }: { children: ReactNode }) {
   const brand = <Link href="/" className="brand"><Logo /><span><b>한눈</b><small>표를 차트로</small></span></Link>;
   return (
     <div className="shell">
+      <a className="skip" href="#main">본문으로 건너뛰기</a>
       <aside className="side"><nav aria-label="주 메뉴">{links}</nav></aside>
       <header className="top">{brand}
         {ready && path !== "/login" && (user
           ? <Link href="/settings" className="account" aria-label={`${user.name} 계정 설정`}><i aria-hidden="true">{[...user.name][0]?.toUpperCase()}</i></Link>
           : <Link href="/login" className="account text">로그인</Link>)}
       </header>
-      <main className="content">{children}</main>
+      <main className="content" id="main" tabIndex={-1} onKeyDown={arrows}>{children}</main>
       <nav className="tabs" aria-label="주 메뉴">{links}</nav>
     </div>
   );
