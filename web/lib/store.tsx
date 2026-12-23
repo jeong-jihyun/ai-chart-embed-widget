@@ -1,6 +1,8 @@
 "use client";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import type { ChartType, Role } from "./core.ts";
+import type { AxisStart, ChartType, Role, WarnCode } from "./core.ts";
+
+export type Palette = "blue" | "orange" | "purple" | "pink";
 
 export type Draft = {
   id: string | null; // 보관함에서 연 차트면 그 번호
@@ -10,11 +12,16 @@ export type Draft = {
   dropTotal: boolean;
   mergeDuplicates: boolean;
   type: ChartType | null; // 사용자가 고른 차트 (없으면 추천 1순위)
+  note: string; // 차트 아래 설명·출처
+  palette: Palette;
+  axis: AxisStart;
+  fold: boolean; // 도넛의 작은 조각을 '기타'로 묶을지
+  dismissed: Partial<Record<WarnCode, string>>; // 그대로 두기로 한 경고와 이유
 };
 export type SavedChart = Draft & { id: string; type: ChartType; updatedAt: number };
 export type Settings = { theme: "system" | "light" | "dark"; numbers: "short" | "full" };
 
-export const EMPTY: Draft = { id: null, text: "", title: "", roles: null, dropTotal: true, mergeDuplicates: true, type: null };
+export const EMPTY: Draft = { id: null, text: "", title: "", roles: null, dropTotal: true, mergeDuplicates: true, type: null, note: "", palette: "blue", axis: "auto", fold: false, dismissed: {} };
 const DEFAULTS: Settings = { theme: "system", numbers: "short" };
 
 type Store = {
@@ -48,7 +55,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     setD({ ...EMPTY, ...read("glance.draft", EMPTY) });
-    setC(read<SavedChart[]>("glance.charts", []));
+    setC(read<SavedChart[]>("glance.charts", []).map((c) => ({ ...EMPTY, ...c }))); // 예전에 저장한 차트에는 없던 칸을 채운다
     setS({ ...DEFAULTS, ...read("glance.settings", DEFAULTS) });
     setReady(true);
   }, []);

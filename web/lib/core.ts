@@ -284,12 +284,13 @@ export function rankChartTypes(m: ChartModel): Suggestion[] {
 }
 
 /* ---------- 도넛 조각 묶기 ---------- */
-export function donutSlices(m: ChartModel): { label: string; value: number; folded: number }[] {
+export function donutSlices(m: ChartModel, fold = true): { label: string; value: number; folded: number }[] {
   const items = m.labels
     .map((label, i) => ({ label, value: m.series[0].values[i] ?? 0, folded: 0 }))
     .filter((s) => s.value > 0)
     .sort((a, b) => b.value - a.value);
-  if (items.length <= MAX_SLICES) return items;
+  // 묶지 않기로 했어도 30개가 넘으면 그릴 수 없으니 묶는다
+  if (items.length <= MAX_SLICES || (!fold && items.length <= 30)) return items;
   const rest = items.slice(MAX_SLICES - 1);
   return [...items.slice(0, MAX_SLICES - 1), { label: "기타", value: rest.reduce((a, b) => a + b.value, 0), folded: rest.length }];
 }
@@ -314,4 +315,133 @@ export function summarize(m: ChartModel): string {
     return `${s.name} 최고 ${m.labels[hi.i]} ${fmtFull(hi.x)}, 최저 ${m.labels[lo.i]} ${fmtFull(lo.x)}`;
   });
   return `${m.xName}별 ${m.labels.length}개 항목. ${parts.join(". ")}`;
+}
+
+/* ---------- 세로축 (FR-004) ---------- */
+
+/** 세로축 시작: auto 는 막대 0·선 자동, zero 는 0, 숫자는 직접 정한 값 */
+export type AxisStart = "auto" | "zero" | number;
+
+export const seriesRange = (m: ChartModel) => {
+  let min = Infinity, max = -Infinity;
+  for (const s of m.series) for (const v of s.values) if (v !== null) { if (v < min) min = v; if (v > max) max = v; }
+  return max === -Infinity ? null : { min, max };
+};
+
+/** 실제로 쓸 축 시작값. null 이면 0(또는 자동)부터. 음수가 있거나 가장 큰 값 이상이면 무시한다 */
+export function customStart(m: ChartModel, type: ChartType, start: AxisStart): number | null {
+  if (typeof start !== "number" || start <= 0 || (type !== "bar" && type !== "line")) return null;
+  const r = seriesRange(m);
+  return r && r.min >= 0 && start < r.max ? start : null;
+}
+
+/* ---------- 오해 경고와 고치기 (FR-006~008) ---------- */
+
+export type WarnCode = "TRUNCATED_AXIS" | "TOO_MANY_SLICES" | "DONUT_VALUES" | "LINE_CATEGORY";
+export type Look = { type: ChartType; axis: AxisStart; fold: boolean };
+export type Warning = { code: WarnCode; title: string; detail: string; fixLabel: string; fix: Partial<Look>; visualRatio?: number | null; actualRatio?: number };
+
+const round1 = (n: number) => Number(n.toFixed(1));
+
+/** 막대가 0에서 시작하지 않을 때: 눈에 보이는 배율과 실제 배율, 왜곡 배율 */
+export function checkTruncatedAxis(m: ChartModel, look: Look) {
+  const start = look.type === "bar" ? customStart(m, look.type, look.axis) : null;
+  const r = seriesRange(m);
+  if (start === null || !r) return null;
+  return {
+    start,
+    visualRatio: r.min > start ? round1((r.max - start) / (r.min - start)) : null, // null: 가장 작은 막대가 사라짐
+    actualRatio: r.min > 0 ? round1(r.max / r.min) : 0,
+    distortion: round1(r.max / (r.max - start)),
+  };
+}
+
+export const checkPieSlices = (m: ChartModel, look: Look) => {
+  if (look.type !== "donut" || look.fold) return null;
+  const n = m.series[0].values.filter((v) => (v ?? 0) > 0).length;
+  return n > MAX_SLICES ? n : null;
+};
+
+export function findWarnings(m: ChartModel, look: Look): Warning[] {
+  const out: Warning[] = [];
+  const axis = checkTruncatedAxis(m, look);
+  if (axis) {
+    out.push({
+      code: "TRUNCATED_AXIS",
+      title: `막대가 ${fmtShort(axis.start)}부터 시작해요`,
+      detail: axis.visualRatio === null
+        ? "가장 작은 막대가 보이지 않아요. 0부터 시작하면 실제 비율대로 보여요."
+        : `가장 큰 막대가 가장 작은 막대의 ${axis.visualRatio}배로 보이지만 실제로는 ${axis.actualRatio}배예요.`,
+      fixLabel: "0부터로 고치기", fix: { axis: "zero" }, visualRatio: axis.visualRatio, actualRatio: axis.actualRatio,
+    });
+  }
+  const slices = checkPieSlices(m, look);
+  if (slices) out.push({ code: "TOO_MANY_SLICES", title: `조각이 ${slices}개예요`, detail: "7개를 넘으면 조각을 구별하기 어려워요. 큰 것 6개만 두고 나머지는 '기타'로 묶을 수 있어요.", fixLabel: "'기타'로 묶기", fix: { fold: true } });
+  if (look.type === "donut") {
+    const why = donutProblem(m);
+    if (why && (slices === null) && m.labels.length <= MAX_SLICES || why && !/^항목이/.test(why))
+      out.push({ code: "DONUT_VALUES", title: "도넛에 맞지 않는 표예요", detail: `${why}.`, fixLabel: "막대로 바꾸기", fix: { type: "bar", axis: "auto" } });
+  }
+  if (look.type === "line" && m.xType !== "date")
+    out.push({ code: "LINE_CATEGORY", title: "이어지지 않는 항목을 선으로 이었어요", detail: "선은 시간처럼 순서가 있을 때 써요. 지금은 없는 흐름이 있는 것처럼 보여요.", fixLabel: "막대로 바꾸기", fix: { type: "bar", axis: "auto" } });
+  return out;
+}
+
+/* ---------- 제목 초안 (FR-005): 표의 숫자만 근거 ---------- */
+
+/** 마지막 글자에 받침이 있는지. ro=true 면 'ㄹ' 받침을 없는 것으로 본다 (으로/로) */
+function hasBatchim(word: string, ro = false): boolean {
+  const c = word.replace(/[)\]"'’”\s]+$/, "").slice(-1);
+  const code = c.charCodeAt(0);
+  if (code >= 0xac00 && code <= 0xd7a3) { const b = (code - 0xac00) % 28; return b !== 0 && !(ro && b === 8); }
+  if (/\d/.test(c)) return ro ? "036".includes(c) : "013678".includes(c);
+  if (c === "%") return false; // 퍼센트
+  if (/[a-z]/i.test(c)) return ro ? /[mnbkpt]/i.test(c) : /[lmnrbkpt]/i.test(c);
+  return false;
+}
+export const josa = (w: string, pair: "은는" | "이가" | "으로로") =>
+  w + (pair === "은는" ? (hasBatchim(w) ? "은" : "는") : pair === "이가" ? (hasBatchim(w) ? "이" : "가") : hasBatchim(w, true) ? "으로" : "로");
+
+export function draftTitleFromNumbers(m: ChartModel): string[] {
+  const out: string[] = [];
+  const pts = (s: Series) => s.values.map((v, i) => ({ v, l: m.labels[i] })).filter((p): p is { v: number; l: string } => p.v !== null);
+  if (m.xType === "date") {
+    for (const s of m.series.slice(0, 3)) {
+      const p = pts(s); if (p.length < 2) continue;
+      const a = p[0], b = p[p.length - 1];
+      const verb = b.v > a.v ? "늘었다" : b.v < a.v ? "줄었다" : "";
+      out.push(verb ? `${josa(s.name, "은는")} ${a.l} ${fmtShort(a.v)}에서 ${b.l} ${josa(fmtShort(b.v), "으로로")} ${verb}` : `${josa(s.name, "은는")} ${a.l}과 ${b.l} 모두 ${fmtShort(a.v)}이다`.replace(/과 /, hasBatchim(a.l) ? "과 " : "와 ").replace(/이다$/, hasBatchim(fmtShort(a.v)) ? "이다" : "다"));
+    }
+    for (const s of m.series.slice(0, 2)) {
+      const p = pts(s); if (p.length < 3) continue;
+      const hi = p.reduce((x, y) => (y.v > x.v ? y : x));
+      if (p.filter((x) => x.v === hi.v).length === 1) out.push(`${josa(s.name, "은는")} ${hi.l}에 ${josa(fmtShort(hi.v), "으로로")} 가장 많았다`);
+    }
+  } else {
+    for (const s of m.series.slice(0, 2)) {
+      const p = pts(s).sort((a, b) => b.v - a.v); if (p.length < 2) continue;
+      const pre = m.series.length > 1 ? `${josa(s.name, "은는")} ` : "";
+      const hi = p[0], lo = p[p.length - 1];
+      if (hi.v > p[1].v) out.push(`${pre}${josa(hi.l, "이가")} ${josa(fmtShort(hi.v), "으로로")} 가장 많다`);
+      const total = p.reduce((n, x) => n + x.v, 0);
+      if (lo.v > 0 && p.length >= 4 && hi.v > p[1].v) {
+        const top = p.slice(0, 2), share = ((top[0].v + top[1].v) / total) * 100;
+        const names = `${top[0].l}${hasBatchim(top[0].l) ? "과" : "와"} ${top[1].l}`;
+        if (p[1].v > p[2].v) out.push(`${pre}${josa(names, "이가")} 전체의 ${share.toFixed(1)}%를 차지한다`);
+      }
+      if (lo.v > 0 && hi.v / lo.v >= 1.5 && p[p.length - 2].v > lo.v) out.push(`${pre}${josa(hi.l, "은는")} ${lo.l}의 ${round1(hi.v / lo.v)}배다`);
+    }
+  }
+  return [...new Set(out)].map((t) => (t.length > 80 ? t.slice(0, 79) + "…" : t)).slice(0, 5);
+}
+
+const numbersIn = (s: string) => (s.match(/\d[\d,]*(?:\.\d+)?/g) ?? []).map((x) => String(Number(x.replace(/,/g, ""))));
+const GUESS = /(때문|덕분|덕에|탓|원인|영향|전망|예상|예측|것으로 보|기대|추정|아마|듯|효과|계속될|이어질)/;
+
+/** AI가 쓴 제목 검사: 근거 문장에 있는 숫자만 쓰고, 원인·전망이 없어야 통과 */
+export function acceptTitle(title: string, facts: string[]): boolean {
+  const t = title.trim();
+  if (t.length < 4 || t.length > 80 || GUESS.test(t) || /[<>{}\n]/.test(t)) return false;
+  const ok = new Set(facts.flatMap(numbersIn));
+  return numbersIn(t).every((n) => ok.has(n));
 }

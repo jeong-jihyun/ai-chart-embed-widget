@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
-import { donutSlices, fmtFull, fmtShort, summarize, type ChartModel, type ChartType } from "@/lib/core.ts";
+import { customStart, donutSlices, fmtFull, fmtShort, summarize, type AxisStart, type ChartModel, type ChartType } from "@/lib/core.ts";
 
 const color = (i: number) => (i < 6 ? `var(--c${i + 1})` : "var(--c-rest)");
 const textW = (s: string, size = 13) => [...s].reduce((n, c) => n + (c.charCodeAt(0) > 0x2000 ? size * 0.96 : size * 0.58), 0);
@@ -36,9 +36,9 @@ function barPath(x: number, y: number, w: number, h: number, dir: "up" | "down" 
   return `M${x + w},${y}H${x + r}Q${x},${y} ${x},${y + r}V${y + h - r}Q${x},${y + h} ${x + r},${y + h}H${x + w}Z`;
 }
 
-type Props = { model: ChartModel; type: ChartType; title?: string; numbers?: "short" | "full"; height?: number; mini?: boolean };
+type Props = { model: ChartModel; type: ChartType; title?: string; numbers?: "short" | "full"; height?: number; mini?: boolean; axis?: AxisStart; fold?: boolean; palette?: string };
 
-export function Chart({ model, type, title, numbers = "short", height = 300, mini = false }: Props) {
+export function Chart({ model, type, title, numbers = "short", height = 300, mini = false, axis = "auto", fold = false, palette = "blue" }: Props) {
   const box = useRef<HTMLDivElement>(null);
   const [w, setW] = useState(0);
   useEffect(() => {
@@ -50,9 +50,9 @@ export function Chart({ model, type, title, numbers = "short", height = 300, min
   const fmt = numbers === "full" ? fmtFull : fmtShort;
   const label = `${title || "차트"}. ${summarize(model)}`;
   return (
-    <div ref={box} className={mini ? "chart mini" : "chart"} style={{ minHeight: type === "table" || mini ? undefined : height }}>
+    <div ref={box} data-palette={palette} className={mini ? "chart mini" : "chart"} style={{ minHeight: type === "table" || mini ? undefined : height }}>
       {type === "table" ? <DataTable model={model} limit={mini ? 3 : 100} />
-        : w > 0 && (type === "donut" ? <Donut {...{ model, w, fmt, label, mini }} /> : <Plot {...{ model, type, w, h: height, fmt, label, mini }} />)}
+        : w > 0 && (type === "donut" ? <Donut {...{ model, w, fmt, label, mini, fold }} /> : <Plot {...{ model, type, w, h: height, fmt, label, mini, axis }} />)}
     </div>
   );
 }
@@ -64,17 +64,20 @@ function Legend({ model }: { model: ChartModel }) {
   return <ul className="legend">{model.series.map((s, i) => <li key={s.name}><i style={{ background: color(i) }} />{s.name}</li>)}</ul>;
 }
 
-function Plot({ model, type, w, h, fmt, label, mini }: Inner & { type: "bar" | "line"; h: number }) {
+function Plot({ model, type, w, h, fmt, label, mini, axis }: Inner & { type: "bar" | "line"; h: number; axis: AxisStart }) {
   const [at, setAt] = useState<number | null>(null);
   const uid = useId();
   const { labels, series } = model, n = labels.length, k = series.length;
   const all = series.flatMap((s) => s.values.filter((v): v is number => v !== null));
   if (!all.length) return <p className="muted pad">그릴 수 있는 숫자가 없어요</p>;
   const max = Math.max(...minmax(all)), min = Math.min(...minmax(all));
-  // 막대는 늘 0에서 시작. 선은 변화폭이 작을 때만 0을 뺀다.
-  const fromZero = type === "bar" || min < 0 || min < max * 0.6;
-  const yt = ticks(fromZero ? Math.min(0, min) : min, fromZero ? Math.max(0, max) : max, mini ? 2 : 4);
+  // 막대는 0에서 시작. 선은 변화폭이 작을 때만 0을 뺀다. 사용자가 시작값을 정하면 그 값에서 시작한다.
+  const start = customStart(model, type, axis);
+  const fromZero = start === null && (type === "bar" || axis === "zero" || min < 0 || min < max * 0.6);
+  let yt = ticks(start ?? (fromZero ? Math.min(0, min) : min), fromZero ? Math.max(0, max) : max, mini ? 2 : 4);
+  if (start !== null) yt = [start, ...yt.filter((t) => t > start + (yt[1] - yt[0]) * 0.35)];
   const lo = yt[0], hi = yt[yt.length - 1];
+  const zero = Math.max(0, lo); // 막대가 자라기 시작하는 값
 
   const longest = Math.max(...labels.slice(0, 200).map((l) => textW(l)));
   const axisW = Math.max(...yt.map((t) => textW(fmt(t), 12))) + 10;
@@ -105,8 +108,8 @@ function Plot({ model, type, w, h, fmt, label, mini }: Inner & { type: "bar" | "
             <text x="4" y={4 + i * row + row / 2 + 4.5} className="cat">{clipMid(l, lw - 10)}</text>
             {series.map((s, j) => {
               const v = s.values[i], y = 4 + i * row + 7 + j * (thick + 2);
-              if (v === null) return <text key={j} x={X(0) + 6} y={y + thick / 2 + 4} className="none">값 없음</text>;
-              const a = X(Math.min(0, v)), b = X(Math.max(0, v));
+              if (v === null) return <text key={j} x={X(zero) + 6} y={y + thick / 2 + 4} className="none">값 없음</text>;
+              const a = X(v < 0 ? v : zero), b = X(v < 0 ? 0 : Math.max(zero, v));
               return (
                 <g key={j}>
                   {b - a > 0.3 && <path d={barPath(a, y, b - a, thick, v >= 0 ? "right" : "left")} fill={color(j)} />}
@@ -116,7 +119,7 @@ function Plot({ model, type, w, h, fmt, label, mini }: Inner & { type: "bar" | "
             })}
           </g>
         ))}
-        <line x1={X(0)} x2={X(0)} y1="4" y2={H - 4} className="base" />
+        <line x1={X(zero)} x2={X(zero)} y1="4" y2={H - 4} className="base" />
       </>
     );
   } else {
@@ -140,19 +143,19 @@ function Plot({ model, type, w, h, fmt, label, mini }: Inner & { type: "bar" | "
     body = (
       <>
         {!mini && yt.map((t) => (
-          <g key={t}><line x1={left} x2={w - right} y1={Y(t)} y2={Y(t)} className={t === 0 ? "base" : "grid"} />
+          <g key={t}><line x1={left} x2={w - right} y1={Y(t)} y2={Y(t)} className={t === zero ? "base" : "grid"} />
             <text x={left - 8} y={Y(t) + 4} textAnchor="end" className="tick">{fmt(t)}</text></g>
         ))}
         {!mini && labels.map((l, i) => i % every === 0 && (n - 1 - i >= 0) && (
           <text key={i} x={X(i)} y={H - 8} textAnchor={type === "line" && i === 0 && textW(l) / 2 > X(0) ? "start" : "middle"} className="tick">{clip(l, 90, 12)}</text>
         ))}
-        {mini && type === "bar" && <line x1={left} x2={w - right} y1={Y(0)} y2={Y(0)} className="base" />}
+        {mini && type === "bar" && <line x1={left} x2={w - right} y1={Y(zero)} y2={Y(zero)} className="base" />}
         {at !== null && type === "bar" && <rect x={left + band * at} y={top} width={band} height={ph} rx="6" className="hover" />}
         {at !== null && type === "line" && <line x1={X(at)} x2={X(at)} y1={top} y2={top + ph} className="cross" />}
         {type === "bar" && series.map((s, j) => (
           <g key={j} fill={color(j)}>{s.values.map((v, i) => {
             if (v === null) return null;
-            const y0 = Y(Math.max(0, v)), hh = Math.abs(Y(v) - Y(0));
+            const y0 = Y(v < 0 ? 0 : Math.max(zero, v)), hh = v < 0 ? Y(v) - Y(0) : Math.max(0, Y(zero) - Y(v));
             return hh > 0.3 && <path key={i} d={barPath(X(i) - inner / 2 + j * (bw + gap), y0, bw, hh, v >= 0 ? "up" : "down")} />;
           })}</g>
         ))}
@@ -187,15 +190,15 @@ function Plot({ model, type, w, h, fmt, label, mini }: Inner & { type: "bar" | "
         )}
         <span id={uid} className="sr" aria-live="polite">{at !== null && `${labels[at]}: ${series.map((s) => `${s.name} ${s.values[at] === null ? "값 없음" : fmtFull(s.values[at]!)}`).join(", ")}`}</span>
       </div>
-      {type === "line" && !fromZero && <p className="axis-note">세로축은 {fmt(lo)}부터 시작해요</p>}
+      {!fromZero && <p className="axis-note">세로축은 {fmt(lo)}부터 시작해요</p>}
     </>
   );
 }
 const minmax = (a: number[]) => { let x = a[0], y = a[0]; for (const v of a) { if (v < x) x = v; if (v > y) y = v; } return [x, y]; };
 
-function Donut({ model, w, fmt, label, mini }: Inner) {
+function Donut({ model, w, fmt, label, mini, fold }: Inner & { fold: boolean }) {
   const [at, setAt] = useState<number | null>(null);
-  const slices = donutSlices(model), total = slices.reduce((a, b) => a + b.value, 0);
+  const slices = donutSlices(model, fold), total = slices.reduce((a, b) => a + b.value, 0);
   if (!total) return <p className="muted pad">그릴 수 있는 숫자가 없어요</p>;
   const size = mini ? 104 : Math.min(240, w), r = size / 2 - 4, ir = r * 0.62, c = size / 2;
   let a0 = -Math.PI / 2;

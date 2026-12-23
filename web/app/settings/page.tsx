@@ -32,7 +32,7 @@ export default function SettingsPage() {
       </section>
       <section className="stack-s"><h2>내 데이터</h2>
         <div className="card setting wrap"><Icon name="library" />
-          <span><b>이 브라우저에만 저장돼요</b><small>붙여넣은 표와 차트를 서버로 보내지 않아요</small></span>
+          <span><b>이 브라우저에만 저장돼요</b><small>표와 차트를 서버에 저장하지 않아요. AI 제목을 누를 때만 계산한 문장 몇 줄을 보내요</small></span>
           {!ask ? <button className="btn" disabled={!charts.length} onClick={() => setAsk(true)}>모두 지우기 ({charts.length})</button>
             : <div className="tools"><button className="btn danger" onClick={() => { clearAll(); setAsk(false); toast("모두 지웠어요"); }}>{charts.length}개 지우기</button><button className="btn" onClick={() => setAsk(false)}>취소</button></div>}
         </div>

@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation";
 import { Chart } from "./Chart";
 import { Icon } from "./Icon";
 import { analyze } from "@/lib/useChart";
-import { CHART_NAME } from "@/lib/core.ts";
+import { CHART_NAME, findWarnings } from "@/lib/core.ts";
 import { useStore, type SavedChart } from "@/lib/store";
 
 const ago = (t: number) => {
@@ -20,11 +20,13 @@ export function ChartCard({ chart, removable = false }: { chart: SavedChart; rem
   const router = useRouter();
   const a = useMemo(() => analyze(chart), [chart]);
   const model = a.error === null ? a.model : null;
+  const warns = model ? findWarnings(model, chart).filter((w) => !chart.dismissed[w.code]) : [];
   const { updatedAt: _u, ...draft } = chart;
   return (
     <article className="card chart-card">
-      <button className="open" onClick={() => { setDraft(draft); router.push("/create/recommend"); }} aria-label={`${chart.title} 열기`}>
-        <div className="thumb">{model && <Chart model={model} type={chart.type} title={chart.title} height={110} mini />}</div>
+      <button className="open" onClick={() => { setDraft(draft); router.push("/create/edit"); }} aria-label={`${chart.title} 열기`}>
+        <div className="thumb">{model && <Chart model={model} type={chart.type} title={chart.title} height={110} mini axis={chart.axis} fold={chart.fold} palette={chart.palette} />}</div>
+        {warns.length > 0 && <span className="badge"><Icon name="warn" size={15} />확인 {warns.length}</span>}
         <span className="chart-meta"><b>{chart.title}</b><small>{CHART_NAME[chart.type]} · {ago(chart.updatedAt)}</small></span>
       </button>
       {removable && (

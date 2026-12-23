@@ -9,6 +9,7 @@ import { SAMPLES } from "@/lib/samples.ts";
 import { EMPTY, useStore } from "@/lib/store";
 import { analyze } from "@/lib/useChart";
 
+const RESET = { axis: "auto", fold: false, dismissed: {} } as const;
 const ROLE: Record<Role, string> = { date: "날짜", number: "숫자", category: "항목 이름", skip: "쓰지 않음" };
 
 export default function Create() {
@@ -21,7 +22,7 @@ export default function Create() {
 
   const load = (t: string, title?: string) => {
     const prev = draft;
-    setDraft({ text: t, roles: null, type: null, dropTotal: true, mergeDuplicates: true, ...(title ? { title } : {}) });
+    setDraft({ text: t, roles: null, type: null, dropTotal: true, mergeDuplicates: true, ...RESET, ...(title ? { title } : {}) });
     if (prev.text.trim() && prev.text !== t) toast("새 표로 바꿨어요", { label: "되돌리기", run: () => setDraft(prev) });
   };
   const paste = async () => {
@@ -62,7 +63,7 @@ export default function Create() {
           <div className={drag ? "drop on" : "drop"} onDragOver={(e) => { e.preventDefault(); setDrag(true); }} onDragLeave={() => setDrag(false)} onDrop={(e) => { e.preventDefault(); setDrag(false); open(e.dataTransfer.files[0]); }}>
             <textarea ref={area} aria-label="표 데이터" value={draft.text} spellCheck={false} wrap="off"
               placeholder={"월\t신규 가입\t탈퇴\n2026-01\t320\t84\n2026-02\t355\t91"}
-              onChange={(e) => setDraft({ text: e.target.value, roles: null, type: null })} />
+              onChange={(e) => setDraft({ text: e.target.value, roles: null, type: null, ...RESET })} />
           </div>
           <div className="chips">
             <span>예시</span>

@@ -91,3 +91,46 @@ test("도넛 묶기·짧은 표기", () => {
   assert.equal(s.length, 7); assert.equal(s[6].label, "기타"); assert.equal(s[6].folded, 4); assert.equal(s.reduce((a, b) => a + b.value, 0), 55);
   assert.equal(fmtShort(48200000), "4,820만"); assert.equal(fmtShort(150000000), "1.5억"); assert.equal(fmtShort(1234), "1,234");
 });
+
+import { findWarnings, checkTruncatedAxis, customStart, draftTitleFromNumbers, josa, acceptTitle, type Look } from "../lib/core.ts";
+const Q = "분기,매출\n1분기,3100\n2분기,3400\n3분기,3300\n4분기,3250";
+const look = (o: Partial<Look> = {}): Look => ({ type: "bar", axis: "auto", fold: false, ...o });
+const codes = (m: ReturnType<typeof M>, o: Partial<Look>) => findWarnings(m, look(o)).map((w) => w.code);
+
+test("축이 잘린 막대: 보이는 4배, 실제 1.1배", () => {
+  const r = checkTruncatedAxis(M(Q), look({ axis: 3000 }))!;
+  assert.equal(r.visualRatio, 4); assert.equal(r.actualRatio, 1.1); assert.equal(r.distortion, 8.5);
+  assert.deepEqual(codes(M(Q), { axis: 3000 }), ["TRUNCATED_AXIS"]);
+  assert.deepEqual(codes(M(Q), { axis: "zero" }), []);
+  assert.deepEqual(codes(M(Q), { type: "line", axis: 3000 }), []);
+  assert.equal(checkTruncatedAxis(M(Q), look({ axis: 3100 }))!.visualRatio, null);
+  assert.equal(customStart(M(Q), "bar", 9999), null);
+  assert.equal(customStart(M("a,b\n가,-1\n나,5"), "bar", 2), null);
+});
+test("도넛 경고와 한 번에 고치기", () => {
+  const ten = M("이름,값\n" + Array.from({ length: 10 }, (_, i) => `항목${i},${i + 1}`).join("\n"));
+  const w = findWarnings(ten, look({ type: "donut" }));
+  assert.deepEqual(w.map((x) => x.code), ["TOO_MANY_SLICES"]);
+  assert.deepEqual(codes(ten, { type: "donut", ...w[0].fix }), []);
+  assert.equal(donutSlices(ten, false).length, 10);
+  assert.deepEqual(codes(M("a,b\n가,-1\n나,2"), { type: "donut" }), ["DONUT_VALUES"]);
+  assert.deepEqual(codes(M(SAMPLES[2].text), { type: "donut" }), []);
+  assert.deepEqual(codes(M(SAMPLES[1].text), { type: "line" }), ["LINE_CATEGORY"]);
+});
+test("조사", () => {
+  assert.equal(josa("서울", "이가"), "서울이"); assert.equal(josa("경기", "은는"), "경기는");
+  assert.equal(josa("910", "으로로"), "910으로"); assert.equal(josa("51", "으로로"), "51로"); assert.equal(josa("4,820만", "으로로"), "4,820만으로"); assert.equal(josa("서울", "으로로"), "서울로");
+});
+test("제목 초안은 표 숫자만", () => {
+  assert.deepEqual(draftTitleFromNumbers(M(SAMPLES[0].text)).slice(0, 2), ["신규 가입은 2026-01 320에서 2026-12 910으로 늘었다", "탈퇴는 2026-01 84에서 2026-12 51로 줄었다"]);
+  const c = draftTitleFromNumbers(M(SAMPLES[1].text));
+  assert.deepEqual(c, ["서울이 4,820만으로 가장 많다", "서울과 경기가 전체의 60.6%를 차지한다", "서울은 광주의 5배다"]);
+  assert.equal(draftTitleFromNumbers(M("이름,값\n가,3\n나,3")).length, 0);
+});
+test("AI 제목 검사: 없는 숫자·원인·전망은 버린다", () => {
+  const f = draftTitleFromNumbers(M(SAMPLES[0].text));
+  assert.ok(acceptTitle("신규 가입, 1년 새 320명에서 910명으로".replace("1년 새 ", ""), f));
+  assert.ok(!acceptTitle("신규 가입 3배 증가", f));
+  assert.ok(!acceptTitle("이벤트 덕분에 신규 가입 910명", f));
+  assert.ok(!acceptTitle("신규 가입 910명, 내년에도 늘 전망", f));
+});
